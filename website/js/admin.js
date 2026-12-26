@@ -29,17 +29,35 @@
     });
   }
 
+  var RT_KEY = "milwhy_refresh_token";
+  var USER_KEY = "milwhy_cached_user";
+
   async function tryRefresh() {
+    var rt = "";
+    try {
+      rt = localStorage.getItem(RT_KEY) || "";
+    } catch (e) {}
     try {
       var r = await fetch(API + "/auth/refresh", {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: "{}"
+        body: rt ? JSON.stringify({ refresh_token: rt }) : "{}"
       });
+      if (r.status === 401) {
+        try {
+          localStorage.removeItem(RT_KEY);
+          localStorage.removeItem(USER_KEY);
+        } catch (e) {}
+        return null;
+      }
       if (!r.ok) return null;
       var data = await r.json();
       accessToken = data.access_token;
+      try {
+        if (data.refresh_token) localStorage.setItem(RT_KEY, data.refresh_token);
+        if (data.user) localStorage.setItem(USER_KEY, JSON.stringify(data.user));
+      } catch (e) {}
       return data.user || null;
     } catch (e) {
       return null;
