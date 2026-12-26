@@ -1,5 +1,7 @@
 (function () {
   var API = (window.MILWHY_API_CONFIG && window.MILWHY_API_CONFIG.baseUrl) || "http://127.0.0.1:8000";
+  var RT_KEY = "milwhy_refresh_token";
+  var USER_KEY = "milwhy_cached_user";
 
   var accessToken = null;
   var authMode = "login";
@@ -27,6 +29,40 @@
   var capeFile = document.getElementById("cape-file");
   var walkBtn = document.getElementById("sv-walk-btn");
   var pauseBtn = document.getElementById("sv-pause-btn");
+
+  function saveSession(data) {
+    if (data && data.access_token) accessToken = data.access_token;
+    try {
+      if (data && data.refresh_token) localStorage.setItem(RT_KEY, data.refresh_token);
+      if (data && data.user) localStorage.setItem(USER_KEY, JSON.stringify(data.user));
+    } catch (e) {}
+  }
+
+  function clearSession() {
+    accessToken = null;
+    currentUser = null;
+    try {
+      localStorage.removeItem(RT_KEY);
+      localStorage.removeItem(USER_KEY);
+    } catch (e) {}
+  }
+
+  function getSavedRefresh() {
+    try {
+      return localStorage.getItem(RT_KEY) || "";
+    } catch (e) {
+      return "";
+    }
+  }
+
+  function getCachedUser() {
+    try {
+      var raw = localStorage.getItem(USER_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) {
+      return null;
+    }
+  }
 
   function notify(msg, isError) {
     if (!noticeEl) return;
@@ -72,6 +108,9 @@
 
   function showProfile(user) {
     currentUser = user;
+    try {
+      localStorage.setItem(USER_KEY, JSON.stringify(user));
+    } catch (e) {}
     authView.style.display = "none";
     profileView.style.display = "grid";
     profUser.textContent = user.username;
@@ -99,16 +138,22 @@
   }
 
   async function tryRefresh() {
+    var rt = getSavedRefresh();
+    var body = rt ? JSON.stringify({ refresh_token: rt }) : "{}";
     try {
       var res = await fetch(API + "/auth/refresh", {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: "{}"
+        body: body
       });
+      if (res.status === 401) {
+        clearSession();
+        return false;
+      }
       if (!res.ok) return false;
       var data = await res.json();
-      accessToken = data.access_token;
+      saveSession(data);
       if (data.user) showProfile(data.user);
       return true;
     } catch (e) {
@@ -149,7 +194,7 @@
           notify(data.detail || "Ошибка авторизации", true);
           return;
         }
-        accessToken = data.access_token;
+        saveSession(data);
         authPass.value = "";
         showProfile(data.user);
         notify(authMode === "register" ? "Аккаунт создан" : "Вход выполнен", false);
@@ -163,15 +208,15 @@
 
   if (logoutBtn) {
     logoutBtn.addEventListener("click", async function () {
+      var rt = getSavedRefresh();
       try {
         await apiFetch("/auth/logout", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: "{}"
+          body: rt ? JSON.stringify({ refresh_token: rt }) : "{}"
         });
       } catch (e) {}
-      accessToken = null;
-      currentUser = null;
+      clearSession();
       showAuth();
       notify("Вы вышли из аккаунта", false);
     });
@@ -275,6 +320,10 @@
   }
 
   (async function boot() {
+    var cached = getCachedUser();
+    if (cached && getSavedRefresh()) {
+      showProfile(cached);
+    }
     var ok = await tryRefresh();
     if (!ok) showAuth();
   })();
