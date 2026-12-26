@@ -999,20 +999,20 @@ button {
   padding: 6px 12px;
   font-family: "IBM Plex Mono", monospace;
   font-size: 0.74rem;
-  border: 1px solid var(--dm-line);
-  background-color: var(--dm-card);
-  color: var(--dm-muted);
+  border: 1px solid var(--dm-line, var(--line-strong));
+  background-color: var(--dm-card, var(--surface));
+  color: var(--dm-muted, var(--ink-muted));
 }
 
 .dm-tab:hover {
-  color: var(--dm-ink);
-  border-color: var(--dm-ink);
+  color: var(--dm-ink, var(--ink));
+  border-color: var(--dm-ink, var(--ink));
 }
 
 .dm-tab.active {
-  background-color: var(--dm-accent);
-  border-color: var(--dm-accent);
-  color: var(--dm-accent-ink);
+  background-color: var(--dm-accent, var(--accent));
+  border-color: var(--dm-accent, var(--accent));
+  color: var(--dm-accent-ink, var(--accent-ink));
 }
 
 .dm-search-bar {
