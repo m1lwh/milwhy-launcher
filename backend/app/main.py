@@ -588,6 +588,21 @@ def delete_friend(friend_id: int, user: dict[str, Any] = Depends(current_user)) 
     return {"ok": True}
 
 
+@app.post("/presence/update")
+async def http_presence_update(
+    request: Request,
+    user: dict[str, Any] = Depends(current_user),
+) -> dict[str, Any]:
+    try:
+        payload = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid JSON")
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Invalid payload")
+    st = await presence_hub.update_presence(int(user["id"]), payload)
+    return {"ok": True, "presence": st.to_dict()}
+
+
 @app.websocket("/ws/presence")
 async def ws_presence(websocket: WebSocket, token: str = ""):
     payload = decode_access_token(token)
