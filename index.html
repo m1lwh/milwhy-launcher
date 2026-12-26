@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Milwhy Launcher / Нативный лаунчер Minecraft на Rust</title>
-  <meta name="description" content="Нативный лаунчер Minecraft на языке Rust с графикой OpenGL, поддержкой Ely.by OAuth2 PKCE, Microsoft, аккаунта Milwhy, Modrinth API v2 и шестью загрузчиками версий.">
+  <title>Milwhy Launcher</title>
+  <meta name="description" content="Нативный лаунчер Minecraft на Rust с поддержкой Vanilla, Fabric, Forge, NeoForge, Quilt, OptiFine и Modrinth.">
   <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -21,18 +21,15 @@
       <a href="#top" class="brand">
         <img src="assets/mark.svg" alt="Milwhy" width="24" height="24">
         <span>Milwhy</span>
-        <span class="brand-ver">0.1.0</span>
       </a>
 
-      <nav class="nav" id="site-nav" aria-label="Основная навигация">
+      <nav class="nav" id="site-nav" aria-label="Навигация">
         <a href="#screenshots">Скриншоты</a>
+        <a href="#download">Бета-тест</a>
         <a href="#advisor">Подбор Java</a>
         <a href="#benchmarks">Замеры</a>
         <a href="#architecture">Устройство</a>
-        <a href="#download">Скачать</a>
         <a href="account.html">Аккаунт</a>
-        <a href="offer.html">Оферта</a>
-        <a href="privacy.html">Данные</a>
       </nav>
 
       <div class="topbar-actions">
@@ -49,7 +46,7 @@
         <div>
           <div class="eyebrow">
             <span class="eyebrow-sq" aria-hidden="true"></span>
-            <span>Rust · OpenGL / X11 &amp; Wayland · Linux x86_64</span>
+            <span>Beta 0.1.0 · Linux x86_64</span>
           </div>
           <h1 class="display hero-title">
             Minecraft<br>
@@ -57,40 +54,36 @@
             <span>чистом Rust</span>
           </h1>
           <p class="hero-lead">
-            Лёгкий нативный лаунчер без Electron и Chromium. Весит 12 MB, работает напрямую с Mojang, Fabric, Forge, NeoForge, Quilt, OptiFine и Modrinth API v2. Встроенные аккаунты Ely.by, Microsoft и Milwhy со сменой скина и подключением к друзьям.
+            Нативный интерфейс на OpenGL, шесть загрузчиков версий, встроенный каталог Modrinth и аккаунты Ely.by, Microsoft и Milwhy.
           </p>
           <div class="hero-cta-row">
             <a href="#download" class="btn btn-primary">Скачать</a>
             <a href="#screenshots" class="btn">Посмотреть скриншоты</a>
           </div>
 
-          <div class="hero-facts">
+          <div class="hero-facts hero-facts-3">
             <div>
               <div class="fact-num">12 MB</div>
               <div class="fact-label">Размер файла</div>
             </div>
             <div>
               <div class="fact-num">~82 MB</div>
-              <div class="fact-label">VmRSS с GL</div>
+              <div class="fact-label">Память VmRSS</div>
             </div>
             <div>
               <div class="fact-num">6</div>
               <div class="fact-label">Загрузчиков</div>
-            </div>
-            <div>
-              <div class="fact-num">0 ₽</div>
-              <div class="fact-label">Бесплатно</div>
             </div>
           </div>
         </div>
 
         <div class="hero-media">
           <div class="hero-media-bar">
-            <span>Milwhy Launcher 0.1.0 · OLED Чёрная</span>
-            <span class="mono">НАЖМИТЕ ДЛЯ УВЕЛИЧЕНИЯ</span>
+            <span>Главная</span>
+            <span class="mono">0.1.0 · OLED</span>
           </div>
           <button type="button" class="shot-frame-btn" data-lightbox-src="assets/shots/home.png" data-lightbox-title="Главный экран Milwhy Launcher">
-            <img src="assets/shots/home.png" alt="Главный экран Milwhy Launcher" width="1213" height="758">
+            <img src="assets/shots/home.png" alt="Главный экран Milwhy Launcher" width="1276" height="756">
           </button>
         </div>
       </div>
@@ -102,12 +95,12 @@
           <div>
             <div class="eyebrow">
               <span class="eyebrow-sq" aria-hidden="true"></span>
-              <span>Реальный интерфейс приложения</span>
+              <span>Интерфейс</span>
             </div>
-            <h2 class="display section-title">Скриншоты лаунчера</h2>
+            <h2 class="display section-title">Скриншоты</h2>
           </div>
           <p class="section-desc">
-            Снимки сняты напрямую с работающего релизного бинарника на Linux x86_64 в теме OLED Чёрная. Нажмите на любой экран, чтобы открыть его в полном размере.
+            Нажмите на снимок, чтобы открыть его в полном размере.
           </p>
         </div>
 
@@ -121,12 +114,12 @@
           </div>
           <aside class="gallery-caption">
             <div>
-              <div class="mono" style="font-size:0.72rem;color:var(--accent);" id="gallery-tag">ЭКРАН 01 / 04</div>
-              <h3 id="gallery-title">Главный экран и сборки</h3>
+              <div class="mono" style="font-size:0.72rem;color:var(--accent);" id="gallery-tag">01 / 04</div>
+              <h3 id="gallery-title">Главная</h3>
               <p id="gallery-desc"></p>
             </div>
             <div style="display:flex;flex-direction:column;gap:8px;">
-              <button type="button" class="btn btn-primary" id="gallery-zoom-btn">Открыть в полном размере</button>
+              <button type="button" class="btn btn-primary" id="gallery-zoom-btn">Полный размер</button>
               <a href="account.html" class="btn">Кабинет скинов</a>
             </div>
           </aside>
@@ -138,53 +131,19 @@
 
     <section class="section band-paper" id="download">
       <div class="container">
-        <div class="section-head">
-          <div>
-            <div class="eyebrow">
-              <span class="eyebrow-sq" aria-hidden="true"></span>
-              <span>Актуальный релиз v0.1.0</span>
-            </div>
-            <h2 class="display section-title">Скачать Milwhy</h2>
+        <div class="beta-card">
+          <div class="beta-card-left">
+            <div class="beta-pill">БЕТА-ТЕСТ</div>
+            <h2 class="display beta-title">Milwhy Launcher 0.1.0</h2>
+            <p class="beta-desc">
+              Первая версия лаунчера для Linux x86_64.
+            </p>
           </div>
-          <p class="section-desc">
-            Никакой ручной компиляции: готовый релиз доступен по прямой ссылке. При первом запуске лаунчер предложит выбрать рабочую папку Minecraft.
-          </p>
-        </div>
-
-        <div class="download-grid">
-          <div class="download-primary">
-            <div>
-              <div class="fact-label" style="margin-top:0;">Основной пакет</div>
-              <h3 class="display" style="font-size:1.5rem;margin-top:10px;text-transform:uppercase;">Milwhy Launcher 0.1.0</h3>
-              <p style="margin:14px 0 0;color:var(--ink-muted);max-width:54ch;">
-                Один компактный бинарник 12 MB без установщиков браузерных движков. В комплекте 6 цветовых тем, автоподбор Java Temurin, каталог Modrinth и поддержка аккаунтов Ely.by, Microsoft и Milwhy.
-              </p>
-            </div>
-            <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;">
-              <a href="https://github.com/m1lwh/milwhy-launcher/releases/latest" class="btn btn-primary" style="min-height:48px;padding:0 28px;font-size:0.94rem;">Скачать релиз</a>
-              <a href="account.html" class="btn" style="min-height:48px;padding:0 22px;">Создать аккаунт и скин</a>
-            </div>
-          </div>
-
-          <div class="download-meta">
-            <div>
-              <div class="fact-label" style="margin-top:0;">Платформы и форматы</div>
-              <div class="format-row" style="margin-top:14px;">
-                <span class="format-chip">Linux x86_64</span>
-                <span class="format-chip soon">.deb скоро</span>
-                <span class="format-chip soon">.AppImage скоро</span>
-                <span class="format-chip soon">Windows .exe скоро</span>
-              </div>
-            </div>
-            <div class="adv-kv" style="margin-top:0;">
-              <div class="adv-kv-row"><span>Реклама на сайте</span><strong class="mono">Нет</strong></div>
-              <div class="adv-kv-row"><span>В лаунчере</span><strong class="mono">Минимум / убрать за 100 ₽</strong></div>
-              <div class="adv-kv-row"><span>Скин по умолчанию</span><strong class="mono">Steve (64x64)</strong></div>
-            </div>
+          <div class="beta-card-right">
+            <a href="https://github.com/m1lwh/milwhy-launcher/releases/latest" class="btn btn-primary beta-btn">Скачать 0.1.0</a>
+            <div class="beta-meta mono">12 MB · Linux x86_64 · OpenGL</div>
           </div>
         </div>
-
-        <div class="changelog-grid" id="changelog-grid"></div>
       </div>
     </section>
 
@@ -194,12 +153,12 @@
           <div>
             <div class="eyebrow">
               <span class="eyebrow-sq" aria-hidden="true"></span>
-              <span>Логика из src/core/perf_check.rs</span>
+              <span>Проверка совместимости</span>
             </div>
-            <h2 class="display section-title">Анализатор Java и FPS</h2>
+            <h2 class="display section-title">Подбор Java и FPS</h2>
           </div>
           <p class="section-desc">
-            Перед запуском лаунчер проверяет сочетание версии Minecraft, загрузчика, Java и объёма памяти. Если пара снижает FPS или несовместима, срабатывает однократное предупреждение.
+            Проверьте сочетание версии Minecraft, загрузчика, Java и памяти перед запуском.
           </p>
         </div>
 
@@ -227,7 +186,7 @@
                 </select>
               </div>
               <div class="field-group">
-                <label for="adv-java">Выбранная Java</label>
+                <label for="adv-java">Java</label>
                 <select id="adv-java">
                   <option value="auto">Автоподбор</option>
                   <option value="8">Java 8</option>
@@ -237,26 +196,26 @@
                 </select>
               </div>
               <div class="field-group">
-                <label for="adv-gpu">Класс видеокарты</label>
+                <label for="adv-gpu">Видеокарта</label>
                 <select id="adv-gpu">
-                  <option value="igpu">Интегрированная (Intel/Vega)</option>
+                  <option value="igpu">Интегрированная</option>
                   <option value="old">Старая дискретная</option>
                   <option value="modern" selected>Современная дискретная</option>
                 </select>
               </div>
               <div class="field-group" style="grid-column:1 / -1;">
-                <label for="adv-ram">Выделено оперативной памяти <span id="adv-ram-val" class="mono">4096 MB</span></label>
+                <label for="adv-ram">Память <span id="adv-ram-val" class="mono">4096 MB</span></label>
                 <input id="adv-ram" type="range" min="1024" max="14336" step="512" value="4096" class="dm-range">
               </div>
               <div class="field-group" style="grid-column:1 / -1;">
                 <label style="justify-content:flex-start;gap:10px;cursor:pointer;color:var(--ink);">
                   <input id="adv-gm" type="checkbox" checked>
-                  <span>Включить Linux GameMode (gamemoderun)</span>
+                  <span>Linux GameMode</span>
                 </label>
               </div>
             </div>
-            <div style="margin-top:20px;">
-              <button type="button" class="btn btn-primary" id="adv-apply-btn">Применить рекомендуемые параметры</button>
+            <div style="margin-top:22px;">
+              <button type="button" class="btn btn-primary" id="adv-apply-btn">Применить оптимальные</button>
             </div>
           </div>
 
@@ -271,12 +230,12 @@
           <div>
             <div class="eyebrow">
               <span class="eyebrow-sq" aria-hidden="true"></span>
-              <span>Фактический профиль Linux x86_64</span>
+              <span>Производительность</span>
             </div>
-            <h2 class="display section-title">Замеры памяти и размера</h2>
+            <h2 class="display section-title">Замеры</h2>
           </div>
           <p class="section-desc">
-            Цифры для Milwhy сняты напрямую с релизного бинарника на Debian 13, X11, через /proc/PID/status и ls -lh.
+            Сравнение потребления памяти и размера на Linux x86_64.
           </p>
         </div>
 
@@ -284,28 +243,28 @@
           <table class="ledger">
             <thead>
               <tr>
-                <th>Среда / лаунчер</th>
-                <th>Движок интерфейса</th>
-                <th>Память VmRSS в простое</th>
-                <th>Размер установки</th>
+                <th>Лаунчер</th>
+                <th>Движок</th>
+                <th>VmRSS в простое</th>
+                <th>Размер</th>
                 <th>Потоки</th>
               </tr>
             </thead>
             <tbody>
               <tr class="ledger-highlight">
-                <td>Milwhy Launcher 0.1.0 (измерено)</td>
-                <td class="mono">Rust + eframe/glow</td>
+                <td>Milwhy Launcher 0.1.0</td>
+                <td class="mono">Rust + OpenGL</td>
                 <td>
                   <div class="bar-cell">
                     <div class="bar-track"><div class="bar-fill bar-fill-accent" style="width:18%;"></div></div>
-                    <span class="mono">~82-89 MB</span>
+                    <span class="mono">~82 MB</span>
                   </div>
                 </td>
                 <td class="mono">12 MB</td>
                 <td class="mono">4</td>
               </tr>
               <tr>
-                <td>Лаунчер на JVM + Swing/JavaFX (типовой)</td>
+                <td>JVM + Swing / JavaFX</td>
                 <td class="mono">Java Runtime</td>
                 <td>
                   <div class="bar-cell">
@@ -317,7 +276,7 @@
                 <td class="mono">18-35</td>
               </tr>
               <tr>
-                <td>Лаунчер на Electron / Chromium (типовой)</td>
+                <td>Electron / Chromium</td>
                 <td class="mono">Node.js + Blink</td>
                 <td>
                   <div class="bar-cell">
@@ -331,9 +290,6 @@
             </tbody>
           </table>
         </div>
-        <div class="ledger-note">
-          Методика: VmRSS включает системные библиотеки OpenGL/X11 (~56 MB драйвера поверх ~33 MB раннего процесса Milwhy).
-        </div>
       </div>
     </section>
 
@@ -343,12 +299,12 @@
           <div>
             <div class="eyebrow">
               <span class="eyebrow-sq" aria-hidden="true"></span>
-              <span>Исходная структура проекта</span>
+              <span>Подсистемы</span>
             </div>
-            <h2 class="display section-title">Как устроен лаунчер</h2>
+            <h2 class="display section-title">Устройство</h2>
           </div>
           <p class="section-desc">
-            Шесть ключевых подсистем в каталоге src/. Нажмите на строку, чтобы раскрыть детали протоколов и путей.
+            Основные модули Milwhy Launcher.
           </p>
         </div>
 
@@ -373,37 +329,36 @@
         <div>
           <a href="#top" class="brand">
             <img src="assets/mark.svg" alt="Milwhy" width="24" height="24">
-            <span>Milwhy Launcher</span>
+            <span>Milwhy</span>
           </a>
-          <p style="margin:14px 0 0;max-width:44ch;color:var(--ink-muted);font-size:0.9rem;">
-            Нативный лаунчер Minecraft на Rust от m1lwh. Без телеметрии и без рекламы на сайте. Minecraft является товарным знаком Mojang AB.
+          <p style="margin:14px 0 0;max-width:38ch;color:var(--ink-muted);font-size:0.9rem;">
+            Нативный лаунчер Minecraft на Rust.
           </p>
         </div>
 
         <div>
-          <h3 class="footer-head">Разделы</h3>
+          <h3 class="footer-head">Навигация</h3>
           <div class="footer-links">
             <a href="#screenshots">Скриншоты</a>
-            <a href="#download">Скачать</a>
-            <a href="#advisor">Анализатор Java и FPS</a>
-            <a href="#benchmarks">Замеры памяти</a>
-            <a href="#architecture">Устройство проекта</a>
+            <a href="#download">Бета-тест</a>
+            <a href="#advisor">Подбор Java</a>
+            <a href="#benchmarks">Замеры</a>
           </div>
         </div>
 
         <div>
-          <h3 class="footer-head">Аккаунт и документы</h3>
+          <h3 class="footer-head">Аккаунт</h3>
           <div class="footer-links">
-            <a href="account.html">Личный кабинет и скин</a>
-            <a href="offer.html">Публичная оферта</a>
-            <a href="privacy.html">Политика обработки данных</a>
+            <a href="account.html">Личный кабинет</a>
+            <a href="offer.html">Оферта</a>
+            <a href="privacy.html">Политика данных</a>
           </div>
         </div>
       </div>
 
       <div class="footer-bottom">
-        <span>Milwhy Launcher · 2026 · m1lwh</span>
-        <span>Клавиша T: переключить тему Базальт / Пергамент</span>
+        <span>Milwhy Launcher · 2026</span>
+        <span>m1lwh</span>
       </div>
     </div>
   </footer>
