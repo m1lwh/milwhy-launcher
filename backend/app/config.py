@@ -1,0 +1,56 @@
+import os
+import secrets
+from pathlib import Path
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    val = os.getenv(name)
+    if val is None:
+        return default
+    return val.strip().lower() in ("1", "true", "yes", "on")
+
+
+class Settings:
+    def __init__(self) -> None:
+        raw_secret = os.getenv("JWT_SECRET", "").strip()
+        self.ephemeral_secret = False
+        if not raw_secret:
+            raw_secret = secrets.token_hex(32)
+            self.ephemeral_secret = True
+        self.jwt_secret: str = raw_secret
+        self.jwt_algo: str = "HS256"
+        self.access_token_ttl_sec: int = int(os.getenv("ACCESS_TOKEN_TTL_SEC", "1200"))
+        self.refresh_token_ttl_days: int = int(os.getenv("REFRESH_TOKEN_TTL_DAYS", "30"))
+
+        self.database_url: str = os.getenv(
+            "DATABASE_URL", "sqlite:///./data/milwhy.db"
+        ).strip()
+
+        raw_origins = os.getenv(
+            "CORS_ORIGINS", "https://m1lwh.github.io,http://127.0.0.1:4173"
+        )
+        self.cors_origins: list[str] = [
+            o.strip().rstrip("/") for o in raw_origins.split(",") if o.strip() and o.strip() != "*"
+        ]
+
+        self.public_base_url: str = os.getenv(
+            "PUBLIC_BASE_URL", "http://127.0.0.1:8000"
+        ).strip().rstrip("/")
+        self.cookie_secure: bool = _env_bool("COOKIE_SECURE", True)
+        self.cookie_samesite: str = os.getenv("COOKIE_SAMESITE", "lax").strip().lower()
+        if self.cookie_samesite not in ("lax", "strict", "none"):
+            self.cookie_samesite = "lax"
+
+        self.s3_endpoint_url: str = os.getenv("S3_ENDPOINT_URL", "").strip()
+        self.s3_bucket: str = os.getenv("S3_BUCKET", "milwhy-skins").strip()
+        self.s3_region: str = os.getenv("S3_REGION", "auto").strip()
+        self.s3_access_key_id: str = os.getenv("S3_ACCESS_KEY_ID", "").strip()
+        self.s3_secret_access_key: str = os.getenv("S3_SECRET_ACCESS_KEY", "").strip()
+        self.s3_public_url: str = os.getenv("S3_PUBLIC_URL", "").strip().rstrip("/")
+
+        self.local_skins_dir: Path = Path(
+            os.getenv("LOCAL_SKINS_DIR", "./data/skins")
+        ).resolve()
+
+
+settings = Settings()

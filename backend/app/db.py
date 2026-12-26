@@ -1,0 +1,145 @@
+import sqlite3
+import threading
+import time
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any, Iterator
+
+from .config import settings
+
+try:
+    import psycopg
+    from psycopg.rows import dict_row
+except ImportError:
+    psycopg = None
+    dict_row = None
+
+
+class Database:
+    def __init__(self, url: str) -> None:
+        self.url = url
+        self.is_postgres = url.startswith("postgres://") or url.startswith("postgresql://")
+        self._sqlite_lock = threading.RLock()
+        if not self.is_postgres:
+            path_str = url.removeprefix("sqlite:///")
+            self.sqlite_path = Path(path_str).resolve()
+            self.sqlite_path.parent.mkdir(parents=True, exist_ok=True)
+        else:
+            if psycopg is None:
+                raise RuntimeError("psycopg is required for PostgreSQL DATABASE_URL")
+            if url.startswith("postgres://"):
+                self.url = "postgresql://" + url.removeprefix("postgres://")
+
+    @contextmanager
+    def connect(self) -> Iterator[Any]:
+        if self.is_postgres:
+            conn = psycopg.connect(self.url, row_factory=dict_row)
+            try:
+                yield conn
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
+            finally:
+                conn.close()
+        else:
+            with self._sqlite_lock:
+                conn = sqlite3.connect(str(self.sqlite_path), timeout=15)
+                conn.row_factory = sqlite3.Row
+                conn.execute("PRAGMA foreign_keys = ON")
+                try:
+                    yield conn
+                    conn.commit()
+                except Exception:
+                    conn.rollback()
+                    raise
+                finally:
+                    conn.close()
+
+    def _sql(self, query: str) -> str:
+        return query if self.is_postgres else query.replace("%s", "?")
+
+    def query_one(self, query: str, params: tuple[Any, ...] = ()) -> dict[str, Any] | None:
+        q = self._sql(query)
+        with self.connect() as conn:
+            cur = conn.execute(q, params)
+            row = cur.fetchone()
+            return dict(row) if row is not None else None
+
+    def query_all(self, query: str, params: tuple[Any, ...] = ()) -> list[dict[str, Any]]:
+        q = self._sql(query)
+        with self.connect() as conn:
+            cur = conn.execute(q, params)
+            return [dict(r) for r in cur.fetchall()]
+
+    def execute(self, query: str, params: tuple[Any, ...] = ()) -> int:
+        q = self._sql(query)
+        with self.connect() as conn:
+            cur = conn.execute(q, params)
+            return int(cur.rowcount or 0)
+
+    def init_schema(self) -> None:
+        id_col = "BIGSERIAL PRIMARY KEY" if self.is_postgres else "INTEGER PRIMARY KEY AUTOINCREMENT"
+        statements = [
+            f"""
+            CREATE TABLE IF NOT EXISTS users (
+                id {id_col},
+                uuid TEXT NOT NULL UNIQUE,
+                username TEXT NOT NULL,
+                username_lower TEXT NOT NULL UNIQUE,
+                password_hash TEXT NOT NULL,
+                skin_key TEXT,
+                skin_model TEXT NOT NULL DEFAULT 'classic',
+                skin_version INTEGER NOT NULL DEFAULT 0,
+                cape_key TEXT,
+                cape_version INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL
+            )
+            """,
+            f"""
+            CREATE TABLE IF NOT EXISTS refresh_tokens (
+                id {id_col},
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                family_id TEXT NOT NULL,
+                token_hash TEXT NOT NULL UNIQUE,
+                expires_at INTEGER NOT NULL,
+                revoked_at INTEGER,
+                created_at INTEGER NOT NULL
+            )
+            """,
+            f"""
+            CREATE TABLE IF NOT EXISTS friendships (
+                id {id_col},
+                requester_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                target_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                status TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                UNIQUE (requester_id, target_id)
+            )
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_refresh_user ON refresh_tokens(user_id)",
+            "CREATE INDEX IF NOT EXISTS idx_refresh_family ON refresh_tokens(family_id)",
+            "CREATE INDEX IF NOT EXISTS idx_friends_req ON friendships(requester_id)",
+            "CREATE INDEX IF NOT EXISTS idx_friends_tgt ON friendships(target_id)",
+        ]
+        with self.connect() as conn:
+            for stmt in statements:
+                conn.execute(stmt)
+
+    def ping(self) -> bool:
+        try:
+            row = self.query_one("SELECT 1 AS ok")
+            return bool(row and row.get("ok") == 1)
+        except Exception:
+            return False
+
+    def cleanup_expired_tokens(self) -> None:
+        now = int(time.time())
+        self.execute(
+            "DELETE FROM refresh_tokens WHERE expires_at < %s OR (revoked_at IS NOT NULL AND revoked_at < %s)",
+            (now, now - 86400),
+        )
+
+
+db = Database(settings.database_url)
