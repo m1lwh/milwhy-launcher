@@ -17,12 +17,16 @@
   var authBtn = document.getElementById("auth-submit-btn");
   var profUser = document.getElementById("prof-username");
   var profUuid = document.getElementById("prof-uuid");
+  var navAdminLink = document.getElementById("nav-admin-link");
+  var profAdminBtn = document.getElementById("prof-admin-btn");
   var logoutBtn = document.getElementById("logout-btn");
   var skinForm = document.getElementById("skin-form");
   var skinFile = document.getElementById("skin-file");
   var skinModel = document.getElementById("skin-model");
   var capeForm = document.getElementById("cape-form");
   var capeFile = document.getElementById("cape-file");
+  var buyBtn = document.getElementById("buy-adfree-btn");
+  var adfreeText = document.getElementById("adfree-status-text");
   var walkBtn = document.getElementById("sv-walk-btn");
   var pauseBtn = document.getElementById("sv-pause-btn");
 
@@ -30,49 +34,28 @@
     if (!noticeEl) return;
     noticeEl.textContent = msg;
     noticeEl.style.display = "block";
-    noticeEl.style.borderColor = isError ? "var(--danger)" : "var(--accent)";
-    noticeEl.style.color = isError ? "var(--danger)" : "var(--accent)";
+    noticeEl.classList.toggle("error", Boolean(isError));
   }
 
   function clearNotice() {
     if (noticeEl) noticeEl.style.display = "none";
   }
 
-  function defaultSkinDataUrl() {
-    var c = document.createElement("canvas");
-    c.width = 64;
-    c.height = 64;
-    var ctx = c.getContext("2d");
-    ctx.fillStyle = "#1F915A";
-    ctx.fillRect(0, 0, 64, 64);
-    ctx.fillStyle = "#D8B696";
-    ctx.fillRect(8, 8, 8, 8);
-    ctx.fillStyle = "#2C241E";
-    ctx.fillRect(8, 8, 8, 2);
-    ctx.fillStyle = "#171C19";
-    ctx.fillRect(10, 12, 1, 1);
-    ctx.fillRect(13, 12, 1, 1);
-    ctx.fillStyle = "#17613D";
-    ctx.fillRect(20, 20, 8, 12);
-    ctx.fillStyle = "#2A322E";
-    ctx.fillRect(4, 20, 4, 12);
-    return c.toDataURL("image/png");
-  }
-
   function initViewer(skinSrc, model, capeSrc) {
     var canvas = document.getElementById("skin_container");
     if (!canvas || typeof skinview3d === "undefined") return;
+    var src = skinSrc || "assets/steve.png";
     if (!skinViewer) {
       skinViewer = new skinview3d.SkinViewer({
         canvas: canvas,
         width: 380,
         height: 420,
-        skin: skinSrc || defaultSkinDataUrl()
+        skin: src
       });
       skinViewer.animation = new skinview3d.WalkingAnimation();
       skinViewer.animation.speed = 0.65;
-    } else if (skinSrc) {
-      skinViewer.loadSkin(skinSrc, { model: model === "slim" ? "slim" : "default" });
+    } else {
+      skinViewer.loadSkin(src, { model: model === "slim" ? "slim" : "default" });
     }
     if (skinViewer && model) {
       skinViewer.playerObject.skin.modelType = model === "slim" ? "slim" : "default";
@@ -82,9 +65,24 @@
     }
   }
 
+  function updateBillingUi(user) {
+    if (!buyBtn || !adfreeText) return;
+    if (user && user.ad_free) {
+      adfreeText.textContent = "Реклама в лаунчере отключена навсегда для этого аккаунта.";
+      buyBtn.textContent = "Отключено";
+      buyBtn.disabled = true;
+    } else {
+      adfreeText.textContent = "Один раз навсегда для этого аккаунта: 100 ₽ (YooKassa). На сайте рекламы нет.";
+      buyBtn.textContent = "Отключить за 100 ₽";
+      buyBtn.disabled = false;
+    }
+  }
+
   function showAuth() {
     authView.style.display = "grid";
     profileView.style.display = "none";
+    if (navAdminLink) navAdminLink.style.display = "none";
+    if (profAdminBtn) profAdminBtn.style.display = "none";
   }
 
   function showProfile(user) {
@@ -94,7 +92,11 @@
     profUser.textContent = user.username;
     profUuid.textContent = user.uuid;
     skinModel.value = user.skin_model === "slim" ? "slim" : "classic";
-    initViewer(user.skin_url || defaultSkinDataUrl(), user.skin_model, user.cape_url);
+    var isAdm = Boolean(user.is_admin);
+    if (navAdminLink) navAdminLink.style.display = isAdm ? "inline-flex" : "none";
+    if (profAdminBtn) profAdminBtn.style.display = isAdm ? "inline-flex" : "none";
+    updateBillingUi(user);
+    initViewer(user.skin_url || "assets/steve.png", user.skin_model, user.cape_url);
   }
 
   async function apiFetch(path, opts) {
@@ -128,6 +130,26 @@
     } catch (e) {
       return false;
     }
+  }
+
+  async function checkPaymentReturn() {
+    if (!location.search.includes("payment=check") || !accessToken) return;
+    try {
+      var r = await apiFetch("/billing/status");
+      if (!r.ok) return;
+      var st = await r.json();
+      if (st.last_payment && st.last_payment.provider_payment_id && !st.ad_free) {
+        var c = await apiFetch("/billing/check/" + st.last_payment.provider_payment_id, { method: "POST" });
+        if (c.ok) {
+          var cd = await c.json();
+          if (cd.ad_free && currentUser) {
+            currentUser.ad_free = true;
+            updateBillingUi(currentUser);
+            notify("Оплата подтверждена! Реклама отключена навсегда.", false);
+          }
+        }
+      }
+    } catch (e) {}
   }
 
   document.querySelectorAll("[data-auth-tab]").forEach(function (btn) {
@@ -166,7 +188,7 @@
         accessToken = data.access_token;
         authPass.value = "";
         showProfile(data.user);
-        notify(authMode === "register" ? "Аккаунт создан" : "Вход выполнен", false);
+        notify(authMode === "register" ? "Аккаунт создан (скин Steve по умолчанию)" : "Вход выполнен", false);
       } catch (err) {
         notify("Не удалось подключиться к API: " + API, true);
       } finally {
@@ -191,6 +213,31 @@
     });
   }
 
+  if (buyBtn) {
+    buyBtn.addEventListener("click", async function () {
+      clearNotice();
+      buyBtn.disabled = true;
+      try {
+        var res = await apiFetch("/billing/create", { method: "POST" });
+        var data = await res.json().catch(function () { return {}; });
+        if (!res.ok) {
+          notify(data.detail || "Не удалось создать платёж", true);
+          buyBtn.disabled = false;
+          return;
+        }
+        if (data.confirmation_url) {
+          location.href = data.confirmation_url;
+        } else {
+          notify("Сервер не вернул ссылку оплаты", true);
+          buyBtn.disabled = false;
+        }
+      } catch (e) {
+        notify("Ошибка соединения с платёжным сервисом", true);
+        buyBtn.disabled = false;
+      }
+    });
+  }
+
   if (skinFile) {
     skinFile.addEventListener("change", function () {
       var f = skinFile.files && skinFile.files[0];
@@ -204,7 +251,7 @@
   if (skinModel) {
     skinModel.addEventListener("change", function () {
       initViewer(
-        localSkinBlobUrl || (currentUser && currentUser.skin_url) || defaultSkinDataUrl(),
+        localSkinBlobUrl || (currentUser && currentUser.skin_url) || "assets/steve.png",
         skinModel.value,
         localCapeBlobUrl || (currentUser && currentUser.cape_url)
       );
@@ -290,6 +337,10 @@
 
   (async function boot() {
     var ok = await tryRefresh();
-    if (!ok) showAuth();
+    if (!ok) {
+      showAuth();
+    } else {
+      await checkPaymentReturn();
+    }
   })();
 })();
