@@ -54,6 +54,157 @@
   window.addEventListener("scroll", updateRail, { passive: true });
   updateRail();
 
+  var shots = [
+    {
+      id: "home",
+      tab: "Главная",
+      file: "assets/shots/home.png",
+      tag: "ЭКРАН 01 / 04",
+      title: "Главный экран и сборки",
+      desc: "Активная сборка с быстрым переходом к настройкам, общее время в игре по всем профилям, счётчики сборок и ОЗУ, компактный сайдбар и быстрый запуск."
+    },
+    {
+      id: "builds",
+      tab: "Сборки",
+      file: "assets/shots/builds.png",
+      tag: "ЭКРАН 02 / 04",
+      title: "Изолированные сборки",
+      desc: "Каждая сборка хранит свои моды, логи, скриншоты и параметры Java. Для ванильных сборок лишние кнопки модов скрыты, а удаление сборки запрашивает подтверждение."
+    },
+    {
+      id: "install",
+      tab: "Установить",
+      file: "assets/shots/install.png",
+      tag: "ЭКРАН 03 / 04",
+      title: "Все версии и загрузчики",
+      desc: "Отдельные вкладки Vanilla, Fabric, Forge, NeoForge, Quilt и OptiFine с фильтрами релизов, снапшотов, Beta и Alpha. Показываются совместимые пары без лишних ошибок."
+    },
+    {
+      id: "accounts",
+      tab: "Аккаунты",
+      file: "assets/shots/accounts.png",
+      tag: "ЭКРАН 04 / 04",
+      title: "Аккаунты и друзья",
+      desc: "Поддержка оффлайн-профилей, Ely.by (OAuth2 PKCE S256), Microsoft и аккаунтов Milwhy Launcher со вкладкой друзей, заявками и автоподключением к публичным серверам."
+    }
+  ];
+
+  var gTabs = document.getElementById("gallery-tabs");
+  var gImg = document.getElementById("gallery-main-img");
+  var gTag = document.getElementById("gallery-tag");
+  var gTitle = document.getElementById("gallery-title");
+  var gDesc = document.getElementById("gallery-desc");
+  var gThumbs = document.getElementById("gallery-thumbs");
+  var activeShotIdx = 0;
+
+  function renderGallery(idx) {
+    activeShotIdx = idx;
+    var s = shots[idx] || shots[0];
+    if (gImg) {
+      gImg.src = s.file;
+      gImg.alt = s.title;
+    }
+    if (gTag) gTag.textContent = s.tag;
+    if (gTitle) gTitle.textContent = s.title;
+    if (gDesc) gDesc.textContent = s.desc;
+    if (gTabs) {
+      gTabs.querySelectorAll("[data-shot-idx]").forEach(function (b) {
+        b.classList.toggle("active", Number(b.getAttribute("data-shot-idx")) === idx);
+      });
+    }
+    if (gThumbs) {
+      gThumbs.querySelectorAll("[data-shot-idx]").forEach(function (b) {
+        b.classList.toggle("active", Number(b.getAttribute("data-shot-idx")) === idx);
+      });
+    }
+  }
+
+  if (gTabs && gThumbs) {
+    gTabs.innerHTML = shots
+      .map(function (s, i) {
+        return (
+          '<button type="button" class="gallery-tab' +
+          (i === 0 ? " active" : "") +
+          '" data-shot-idx="' +
+          i +
+          '">' +
+          s.tab +
+          "</button>"
+        );
+      })
+      .join("");
+    gThumbs.innerHTML = shots
+      .map(function (s, i) {
+        return (
+          '<button type="button" class="gallery-thumb' +
+          (i === 0 ? " active" : "") +
+          '" data-shot-idx="' +
+          i +
+          '"><img src="' +
+          s.file +
+          '" alt="' +
+          s.title +
+          '"><span>' +
+          s.tab +
+          "</span></button>"
+        );
+      })
+      .join("");
+
+    document.querySelectorAll("[data-shot-idx]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        renderGallery(Number(btn.getAttribute("data-shot-idx")));
+      });
+    });
+    renderGallery(0);
+  }
+
+  var lb = document.getElementById("lightbox");
+  var lbImg = document.getElementById("lightbox-img");
+  var lbTitle = document.getElementById("lightbox-title");
+  var lbClose = document.getElementById("lightbox-close");
+
+  function openLightbox(src, title) {
+    if (!lb || !lbImg) return;
+    lbImg.src = src;
+    lbImg.alt = title || "";
+    if (lbTitle) lbTitle.textContent = title || "Скриншот Milwhy Launcher";
+    lb.classList.add("open");
+  }
+
+  function closeLightbox() {
+    if (lb) lb.classList.remove("open");
+  }
+
+  document.querySelectorAll("[data-lightbox-src]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      openLightbox(btn.getAttribute("data-lightbox-src"), btn.getAttribute("data-lightbox-title"));
+    });
+  });
+
+  var gZoomBtn = document.getElementById("gallery-zoom-btn");
+  if (gZoomBtn) {
+    gZoomBtn.addEventListener("click", function () {
+      var s = shots[activeShotIdx] || shots[0];
+      openLightbox(s.file, s.title);
+    });
+  }
+
+  var gMainBtn = document.getElementById("gallery-main-btn");
+  if (gMainBtn) {
+    gMainBtn.addEventListener("click", function () {
+      var s = shots[activeShotIdx] || shots[0];
+      openLightbox(s.file, s.title);
+    });
+  }
+
+  if (lbClose) lbClose.addEventListener("click", closeLightbox);
+  if (lb) {
+    lb.addEventListener("click", function (e) {
+      if (e.target === lb) closeLightbox();
+    });
+  }
+
   var archContainer = document.getElementById("arch-index");
   if (archContainer && D) {
     archContainer.innerHTML = D.architecture
@@ -210,38 +361,11 @@
     });
   }
 
-  var dlTabs = document.querySelectorAll(".dl-tab[data-dl-tab]");
-  var dlPanels = document.querySelectorAll("[data-dl-panel]");
-  dlTabs.forEach(function (tab) {
-    tab.addEventListener("click", function () {
-      var id = tab.getAttribute("data-dl-tab");
-      dlTabs.forEach(function (t) {
-        t.classList.toggle("active", t === tab);
-      });
-      dlPanels.forEach(function (p) {
-        p.style.display = p.getAttribute("data-dl-panel") === id ? "grid" : "none";
-      });
-    });
-  });
-
-  document.querySelectorAll("[data-copy-target]").forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      var target = document.getElementById(btn.getAttribute("data-copy-target"));
-      if (!target) return;
-      var text = target.textContent.trim();
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(function () {
-          var prev = btn.textContent;
-          btn.textContent = "Скопировано";
-          setTimeout(function () {
-            btn.textContent = prev;
-          }, 1500);
-        });
-      }
-    });
-  });
-
   document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") {
+      closeLightbox();
+      return;
+    }
     if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.target.tagName === "TEXTAREA")) {
       return;
     }
