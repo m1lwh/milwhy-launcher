@@ -34,7 +34,7 @@ class TextureStorage:
 
     @property
     def backend_name(self) -> str:
-        return "s3" if self.use_s3 else "local"
+        return "s3" if self.use_s3 else "postgres"
 
     def put_png(self, key: str, data: bytes) -> None:
         safe_key = key.lstrip("/").replace("..", "")

@@ -16,7 +16,7 @@ from fastapi import (
     WebSocketDisconnect,
 )
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response as RawResponse
 from pydantic import BaseModel
 
 from .config import settings
@@ -311,18 +311,29 @@ async def upload_skin(
 
     now = int(time.time())
     key = f"{clean_kind}s/{user['uuid']}.png"
-    storage.put_png(key, sanitized)
-
-    if clean_kind == "cape":
-        db.execute(
-            "UPDATE users SET cape_key = %s, cape_version = %s WHERE id = %s",
-            (key, now, user["id"]),
-        )
+    if storage.use_s3:
+        storage.put_png(key, sanitized)
+        if clean_kind == "cape":
+            db.execute(
+                "UPDATE users SET cape_key = %s, cape_version = %s, cape_png = NULL WHERE id = %s",
+                (key, now, user["id"]),
+            )
+        else:
+            db.execute(
+                "UPDATE users SET skin_key = %s, skin_model = %s, skin_version = %s, skin_png = NULL WHERE id = %s",
+                (key, clean_model, now, user["id"]),
+            )
     else:
-        db.execute(
-            "UPDATE users SET skin_key = %s, skin_model = %s, skin_version = %s WHERE id = %s",
-            (key, clean_model, now, user["id"]),
-        )
+        if clean_kind == "cape":
+            db.execute(
+                "UPDATE users SET cape_key = %s, cape_version = %s, cape_png = %s WHERE id = %s",
+                (key, now, sanitized, user["id"]),
+            )
+        else:
+            db.execute(
+                "UPDATE users SET skin_key = %s, skin_model = %s, skin_version = %s, skin_png = %s WHERE id = %s",
+                (key, clean_model, now, sanitized, user["id"]),
+            )
 
     updated = db.query_one("SELECT * FROM users WHERE id = %s", (user["id"],))
     assert updated is not None
@@ -330,9 +341,19 @@ async def upload_skin(
 
 
 @app.get("/skins/{folder}/{filename}")
-def serve_local_skin(folder: str, filename: str):
+def serve_skin(folder: str, filename: str):
     if folder not in ("skins", "capes") or not filename.endswith(".png") or "/" in filename:
         raise HTTPException(status_code=404, detail="Not found")
+    user_uuid = filename[:-4].replace("-", "")
+    col = "cape_png" if folder == "capes" else "skin_png"
+    row = db.query_one(f"SELECT {col} AS data FROM users WHERE uuid = %s", (user_uuid,))
+    if row and row.get("data"):
+        raw = bytes(row["data"])
+        return RawResponse(
+            content=raw,
+            media_type="image/png",
+            headers={"Cache-Control": "public, max-age=31536000, immutable"},
+        )
     path = storage.get_local_path(f"{folder}/{filename}")
     if path is None:
         raise HTTPException(status_code=404, detail="Not found")

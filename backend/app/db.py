@@ -91,11 +91,13 @@ class Database:
                 skin_key TEXT,
                 skin_model TEXT NOT NULL DEFAULT 'classic',
                 skin_version INTEGER NOT NULL DEFAULT 0,
+                skin_png BYTEA,
                 cape_key TEXT,
                 cape_version INTEGER NOT NULL DEFAULT 0,
+                cape_png BYTEA,
                 created_at INTEGER NOT NULL
             )
-            """,
+            """.replace("BYTEA", "BYTEA" if self.is_postgres else "BLOB"),
             f"""
             CREATE TABLE IF NOT EXISTS refresh_tokens (
                 id {id_col},
@@ -126,6 +128,15 @@ class Database:
         with self.connect() as conn:
             for stmt in statements:
                 conn.execute(stmt)
+            if self.is_postgres:
+                conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS skin_png BYTEA")
+                conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS cape_png BYTEA")
+            else:
+                cols = {r[1] for r in conn.execute("PRAGMA table_info(users)").fetchall()}
+                if "skin_png" not in cols:
+                    conn.execute("ALTER TABLE users ADD COLUMN skin_png BLOB")
+                if "cape_png" not in cols:
+                    conn.execute("ALTER TABLE users ADD COLUMN cape_png BLOB")
 
     def ping(self) -> bool:
         try:
