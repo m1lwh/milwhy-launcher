@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="basalt">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Milwhy Launcher / Нативный лаунчер Minecraft на Rust</title>
+  <meta name="description" content="Нативный лаунчер Minecraft на языке Rust с графикой OpenGL, поддержкой Ely.by OAuth2 PKCE, Microsoft, Modrinth API v2 и шестью загрузчиками версий.">
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Unbounded:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/main.css">
+</head>
+<body>
+  <div class="scroll-rail" aria-hidden="true">
+    <div class="scroll-rail-fill" id="scroll-rail-fill"></div>
+  </div>
+
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a href="#top" class="brand">
+        <img src="assets/mark.svg" alt="Milwhy" width="24" height="24">
+        <span>Milwhy</span>
+        <span class="brand-ver">0.1.0</span>
+      </a>
+
+      <nav class="nav" id="site-nav" aria-label="Основная навигация">
+        <a href="#demo">Демо</a>
+        <a href="#advisor">Подбор Java</a>
+        <a href="#benchmarks">Замеры</a>
+        <a href="#architecture">Устройство</a>
+        <a href="#download">Скачать</a>
+        <a href="account.html">Аккаунт</a>
+        <a href="offer.html">Оферта</a>
+        <a href="privacy.html">Данные</a>
+      </nav>
+
+      <div class="topbar-actions">
+        <button type="button" class="btn btn-sm btn-ghost mono" id="site-theme-toggle" title="Клавиша T">ПЕРГАМЕНТ</button>
+        <a href="#download" class="btn btn-sm btn-primary">Сборка</a>
+        <button type="button" class="menu-toggle" id="menu-toggle">МЕНЮ</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-left">
+          <div>
+            <div class="eyebrow">
+              <span class="eyebrow-sq" aria-hidden="true"></span>
+              <span>Rust 1.101 · eframe 0.31 · OpenGL / X11 &amp; Wayland</span>
+            </div>
+            <h1 class="display hero-title">
+              Minecraft<br>
+              лаунчер на<br>
+              <span>чистом Rust</span>
+            </h1>
+            <p class="hero-lead">
+              Бинарник весит 12 MB, работает без Electron и Chromium, напрямую подключается к Mojang, Fabric, Forge, NeoForge, Quilt, OptiFine и Modrinth API v2. Встроенный вход через Ely.by по PKCE S256 и Microsoft Device Code, галерея скриншотов и точный учёт времени по каждой сборке.
+            </p>
+            <div class="hero-cta-row">
+              <a href="#demo" class="btn btn-primary">Попробовать живое демо</a>
+              <a href="#download" class="btn">Инструкция по сборке</a>
+            </div>
+          </div>
+
+          <div class="hero-facts">
+            <div>
+              <div class="fact-num">12 MB</div>
+              <div class="fact-label">Бинарник release</div>
+            </div>
+            <div>
+              <div class="fact-num">89 MB</div>
+              <div class="fact-label">VmRSS с GL-драйвером</div>
+            </div>
+            <div>
+              <div class="fact-num">6</div>
+              <div class="fact-label">Загрузчиков версий</div>
+            </div>
+            <div>
+              <div class="fact-num">0 ₽</div>
+              <div class="fact-label">Бесплатно, без подписок</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="hero-right">
+          <div class="voxel-topbar">
+            <span class="voxel-title">Интерактивный чанк · 3D</span>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="btn btn-sm" id="voxel-day-btn">СУМЕРКИ</button>
+              <button type="button" class="btn btn-sm" id="voxel-regen-btn">НОВЫЙ СИД</button>
+            </div>
+          </div>
+
+          <div class="voxel-stage">
+            <canvas id="voxel-canvas" aria-label="Интерактивный изометрический чанк Minecraft"></canvas>
+            <div class="voxel-hud">
+              <span class="hud-chip" id="hud-seed">СИД #4821</span>
+              <span class="hud-chip" id="hud-blocks">БЛОКОВ: 0</span>
+              <span class="hud-chip" id="hud-fps">60 FPS</span>
+            </div>
+            <div class="voxel-hint">
+              <span class="hud-chip">Клик: ломать / ставить</span>
+              <span class="hud-chip">Колесо: масштаб</span>
+            </div>
+          </div>
+
+          <div class="voxel-toolbar">
+            <div class="block-palette">
+              <button type="button" class="block-btn active" data-block="break">Ломать</button>
+              <button type="button" class="block-btn" data-block="grass"><span class="swatch" style="background:#4E8A52"></span>Дёрн</button>
+              <button type="button" class="block-btn" data-block="stone"><span class="swatch" style="background:#7A827C"></span>Камень</button>
+              <button type="button" class="block-btn" data-block="emerald"><span class="swatch" style="background:#279960"></span>Изумруд</button>
+              <button type="button" class="block-btn" data-block="wood"><span class="swatch" style="background:#8E6942"></span>Дуб</button>
+              <button type="button" class="block-btn" data-block="lantern"><span class="swatch" style="background:#D99F49"></span>Фонарь</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="demo">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="eyebrow">
+              <span class="eyebrow-sq" aria-hidden="true"></span>
+              <span>Интерактивный макет интерфейса</span>
+            </div>
+            <h2 class="display section-title">Живое демо лаунчера</h2>
+          </div>
+          <p class="section-desc">
+            Переключайте все 6 реальных тем, создавайте сборки на Vanilla, Fabric, Forge, NeoForge, Quilt и OptiFine, ищите моды через живой Modrinth API v2, открывайте скриншоты и запускайте имитацию сессии со счётчиком времени.
+          </p>
+        </div>
+
+        <div class="demo-controls-bar">
+          <div class="demo-theme-bar" id="demo-theme-bar"></div>
+          <button type="button" class="btn btn-sm mono" id="demo-replay-skel">Показать скелетон</button>
+        </div>
+
+        <div class="demo-shell" id="demo-shell" data-dm-theme="oled">
+          <aside class="demo-side">
+            <div>
+              <div class="demo-side-brand">
+                <img src="assets/mark.svg" alt="" width="20" height="20">
+                <span>MILWHY</span>
+              </div>
+              <div class="demo-nav">
+                <button type="button" class="demo-nav-btn active" data-dm-tab="home">Главная</button>
+                <button type="button" class="demo-nav-btn" data-dm-tab="builds">Сборки</button>
+                <button type="button" class="demo-nav-btn" data-dm-tab="install">Установить</button>
+                <button type="button" class="demo-nav-btn" data-dm-tab="mods">Моды</button>
+                <button type="button" class="demo-nav-btn" data-dm-tab="accounts">Аккаунты</button>
+                <button type="button" class="demo-nav-btn" data-dm-tab="settings">Настройки</button>
+              </div>
+            </div>
+            <div class="demo-side-foot">
+              <div class="demo-side-stat"><span>ОЗУ</span><strong id="demo-side-rss">89 MB</strong></div>
+              <div class="demo-side-stat"><span>В игре</span><strong id="demo-side-playtime">0 с</strong></div>
+              <div class="demo-side-stat"><span>Рендер</span><strong>OpenGL</strong></div>
+            </div>
+          </aside>
+
+          <div class="demo-main">
+            <div class="demo-header">
+              <div class="demo-header-title" id="demo-header-title">Главная</div>
+              <button type="button" class="demo-account-pill" id="demo-account-pill"></button>
+            </div>
+
+            <div class="demo-body" id="demo-body"></div>
+
+            <div class="demo-dock">
+              <div class="demo-dock-meta" id="demo-dock-meta"></div>
+              <div class="demo-progress-wrap" id="demo-progress-wrap" style="display:none;">
+                <div class="mono" style="font-size:0.7rem;color:var(--dm-muted);" id="demo-progress-label">Проверка...</div>
+                <div class="demo-progress-track">
+                  <div class="demo-progress-fill" id="demo-progress-fill"></div>
+                </div>
+              </div>
+              <button type="button" class="demo-btn demo-btn-accent demo-play-btn" id="demo-play-btn">ИГРАТЬ</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="advisor">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="eyebrow">
+              <span class="eyebrow-sq" aria-hidden="true"></span>
+              <span>Логика из src/core/perf_check.rs</span>
+            </div>
+            <h2 class="display section-title">Анализатор Java и FPS</h2>
+          </div>
+          <p class="section-desc">
+            Перед запуском лаунчер проверяет сочетание версии Minecraft, загрузчика, Java и объёма памяти. Если выбранная пара снижает частоту кадров или вызывает сбой класса, срабатывает однократное предупреждение с быстрым исправлением.
+          </p>
+        </div>
+
+        <div class="split-2">
+          <div class="split-pane">
+            <div class="adv-grid">
+              <div class="field-group">
+                <label for="adv-mc">Версия Minecraft</label>
+                <select id="adv-mc">
+                  <option value="1.21.4">1.21.4</option>
+                  <option value="1.20.1">1.20.1</option>
+                  <option value="1.16.5">1.16.5</option>
+                  <option value="1.12.2">1.12.2</option>
+                  <option value="1.8.9">1.8.9</option>
+                </select>
+              </div>
+              <div class="field-group">
+                <label for="adv-loader">Загрузчик</label>
+                <select id="adv-loader">
+                  <option value="Vanilla">Vanilla</option>
+                  <option value="Fabric + Sodium" selected>Fabric + Sodium</option>
+                  <option value="Forge">Forge</option>
+                  <option value="NeoForge">NeoForge</option>
+                  <option value="OptiFine">OptiFine</option>
+                </select>
+              </div>
+              <div class="field-group">
+                <label for="adv-java">Выбранная Java</label>
+                <select id="adv-java">
+                  <option value="auto">Автоподбор</option>
+                  <option value="8">Java 8</option>
+                  <option value="17">Java 17</option>
+                  <option value="21">Java 21</option>
+                  <option value="25">Java 25</option>
+                </select>
+              </div>
+              <div class="field-group">
+                <label for="adv-gpu">Класс видеокарты</label>
+                <select id="adv-gpu">
+                  <option value="igpu">Интегрированная (Intel/Vega)</option>
+                  <option value="old">Старая дискретная</option>
+                  <option value="modern" selected>Современная дискретная</option>
+                </select>
+              </div>
+              <div class="field-group" style="grid-column:1 / -1;">
+                <label for="adv-ram">Выделено оперативной памяти <span id="adv-ram-val" class="mono">4096 MB</span></label>
+                <input id="adv-ram" type="range" min="1024" max="14336" step="512" value="4096" class="dm-range">
+              </div>
+              <div class="field-group" style="grid-column:1 / -1;">
+                <label style="justify-content:flex-start;gap:10px;cursor:pointer;color:var(--ink);">
+                  <input id="adv-gm" type="checkbox" checked>
+                  <span>Включить Linux GameMode (gamemoderun)</span>
+                </label>
+              </div>
+            </div>
+            <div style="margin-top:20px;">
+              <button type="button" class="btn btn-primary" id="adv-apply-btn">Применить рекомендуемые параметры</button>
+            </div>
+          </div>
+
+          <div class="split-pane" id="adv-output" aria-live="polite"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="benchmarks">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="eyebrow">
+              <span class="eyebrow-sq" aria-hidden="true"></span>
+              <span>Фактический профиль сборки Linux x86_64</span>
+            </div>
+            <h2 class="display section-title">Замеры памяти и размера</h2>
+          </div>
+          <p class="section-desc">
+            Цифры для Milwhy сняты напрямую с релизного бинарника на Debian 13, X11, через /proc/PID/status и ls -lh. Для остальных типов лаунчеров указаны типовые диапазоны из-за рантаймов JVM и Chromium.
+          </p>
+        </div>
+
+        <div style="overflow-x:auto;">
+          <table class="ledger">
+            <thead>
+              <tr>
+                <th>Среда / лаунчер</th>
+                <th>Движок интерфейса</th>
+                <th>Память VmRSS в простое</th>
+                <th>Размер установки</th>
+                <th>Потоки</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="ledger-highlight">
+                <td>Milwhy Launcher 0.1.0 (измерено)</td>
+                <td class="mono">Rust + eframe/glow</td>
+                <td>
+                  <div class="bar-cell">
+                    <div class="bar-track"><div class="bar-fill bar-fill-accent" style="width:18%;"></div></div>
+                    <span class="mono">~89 MB</span>
+                  </div>
+                </td>
+                <td class="mono">12 MB</td>
+                <td class="mono">4</td>
+              </tr>
+              <tr>
+                <td>Лаунчер на JVM + Swing/JavaFX (типовой)</td>
+                <td class="mono">Java Runtime</td>
+                <td>
+                  <div class="bar-cell">
+                    <div class="bar-track"><div class="bar-fill" style="width:52%;"></div></div>
+                    <span class="mono">220-380 MB</span>
+                  </div>
+                </td>
+                <td class="mono">90-240 MB</td>
+                <td class="mono">18-35</td>
+              </tr>
+              <tr>
+                <td>Лаунчер на Electron / Chromium (типовой)</td>
+                <td class="mono">Node.js + Blink</td>
+                <td>
+                  <div class="bar-cell">
+                    <div class="bar-track"><div class="bar-fill" style="width:88%;"></div></div>
+                    <span class="mono">350-650 MB</span>
+                  </div>
+                </td>
+                <td class="mono">180-420 MB</td>
+                <td class="mono">25-60</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="ledger-note">
+          Методика: VmRSS включает загруженные системные библиотеки OpenGL/X11 (~56 MB драйвера поверх ~33 MB раннего процесса Milwhy).
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="architecture">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="eyebrow">
+              <span class="eyebrow-sq" aria-hidden="true"></span>
+              <span>Исходная структура проекта</span>
+            </div>
+            <h2 class="display section-title">Как устроен лаунчер</h2>
+          </div>
+          <p class="section-desc">
+            Шесть ключевых подсистем, распределённых по 32 файлам Rust в каталоге src/. Нажмите на любую строку, чтобы раскрыть детали протоколов и путей хранения.
+          </p>
+        </div>
+
+        <div class="index-table" id="arch-index"></div>
+      </div>
+    </section>
+
+    <section class="section band-paper" id="download">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <div class="eyebrow">
+              <span class="eyebrow-sq" aria-hidden="true"></span>
+              <span>Локальный запуск и журнал изменений</span>
+            </div>
+            <h2 class="display section-title">Сборка и запуск</h2>
+          </div>
+          <p class="section-desc">
+            Проект распространяется бесплатно, без тарифов и подписок. Ниже готовые команды запуска релизного бинарника, сборки из исходников и расположение пользовательских файлов.
+          </p>
+        </div>
+
+        <div class="dl-panel">
+          <div class="dl-tabs" role="tablist">
+            <button type="button" class="dl-tab active" data-dl-tab="linux">Linux x86_64</button>
+            <button type="button" class="dl-tab" data-dl-tab="source">Из исходников</button>
+            <button type="button" class="dl-tab" data-dl-tab="paths">Конфиги и пути</button>
+          </div>
+
+          <div class="dl-body" data-dl-panel="linux">
+            <p style="margin:0;color:var(--ink-muted);max-width:68ch;">
+              Собранный бинарник лежит в каталоге target/release проекта. При первом старте окно предложит выбрать корневую папку Minecraft: ~/.minecraft или ~/.milwhy.
+            </p>
+            <div class="copy-row">
+              <code id="cmd-run">"/home/m1lwh/Документы/Milwhy-launcher/target/release/milwhy-launcher"</code>
+              <button type="button" data-copy-target="cmd-run">Копировать</button>
+            </div>
+          </div>
+
+          <div class="dl-body" data-dl-panel="source" style="display:none;">
+            <p style="margin:0;color:var(--ink-muted);max-width:68ch;">
+              Требуется Rust stable (проверено на rustc 1.101.0) и системные библиотеки X11/Wayland/OpenGL. Релизный профиль включает opt-level = 3, thin LTO, strip = true и panic = abort.
+            </p>
+            <div class="copy-row">
+              <code id="cmd-build">cd "/home/m1lwh/Документы/Milwhy-launcher" &amp;&amp; cargo build --release</code>
+              <button type="button" data-copy-target="cmd-build">Копировать</button>
+            </div>
+          </div>
+
+          <div class="dl-body" data-dl-panel="paths" style="display:none;">
+            <div class="adv-kv" style="margin-top:0;border-top:none;">
+              <div class="adv-kv-row"><span>Настройки, аккаунты, профили</span><strong class="mono">~/.config/milwhy-launcher/</strong></div>
+              <div class="adv-kv-row"><span>Управляемая Java (Temurin) и кэш иконок</span><strong class="mono">~/.local/share/milwhy-launcher/</strong></div>
+              <div class="adv-kv-row"><span>Файлы игры, версии, моды, скриншоты</span><strong class="mono">~/.milwhy/ или ~/.minecraft/</strong></div>
+              <div class="adv-kv-row"><span>Локальный callback Ely.by OAuth2</span><strong class="mono">http://127.0.0.1:24815/callback</strong></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="changelog-grid" id="changelog-grid"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <a href="#top" class="brand">
+            <img src="assets/mark.svg" alt="Milwhy" width="24" height="24">
+            <span>Milwhy Launcher</span>
+          </a>
+          <p style="margin:14px 0 0;max-width:44ch;color:var(--ink-muted);font-size:0.9rem;">
+            Нативный лаунчер Minecraft на Rust от m1lwh. Без телеметрии, рекламных баннеров и платных подписок. Minecraft является товарным знаком Mojang AB.
+          </p>
+        </div>
+
+        <div>
+          <h3 class="footer-head">Разделы</h3>
+          <div class="footer-links">
+            <a href="#demo">Живое демо</a>
+            <a href="#advisor">Анализатор Java и FPS</a>
+            <a href="#benchmarks">Замеры памяти</a>
+            <a href="#architecture">Устройство проекта</a>
+            <a href="#download">Сборка и запуск</a>
+          </div>
+        </div>
+
+        <div>
+          <h3 class="footer-head">Правовые документы</h3>
+          <div class="footer-links">
+            <a href="offer.html">Публичная оферта</a>
+            <a href="privacy.html">Политика обработки данных</a>
+          </div>
+        </div>
+      </div>
+
+      <div class="footer-bottom">
+        <span>Milwhy Launcher · 2026 · m1lwh</span>
+        <span>Клавиша T: переключить тему Базальт / Пергамент</span>
+      </div>
+    </div>
+  </footer>
+
+  <script src="js/data.js"></script>
+  <script src="js/voxel.js"></script>
+  <script src="js/demo.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
