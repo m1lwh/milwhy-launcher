@@ -21,7 +21,6 @@ from pydantic import BaseModel
 
 from .config import settings
 from .db import db
-from .payments import create_yookassa_payment, fetch_yookassa_payment, payments_configured
 from .security import (
     create_access_token,
     decode_access_token,
@@ -88,10 +87,6 @@ class FriendActionBody(BaseModel):
     id: int | None = None
 
 
-class AdminAdFreeBody(BaseModel):
-    ad_free: bool
-
-
 def _client_ip(request: Request) -> str:
     fwd = request.headers.get("x-forwarded-for")
     if fwd:
@@ -139,7 +134,6 @@ def _public_user(row: dict[str, Any]) -> dict[str, Any]:
         "has_custom_skin": skin_url is not None,
         "skin_model": row.get("skin_model") or "classic",
         "cape_url": storage.public_url(row.get("cape_key"), int(row.get("cape_version") or 0)),
-        "ad_free": bool(row.get("ad_free") or 0),
         "is_admin": _is_admin_user(row),
         "created_at": row["created_at"],
     }
@@ -418,43 +412,21 @@ def admin_list_users(_admin: dict[str, Any] = Depends(require_admin)) -> dict[st
     rows = db.query_all(
         """
         SELECT id, uuid, username, username_lower, skin_key, skin_model, skin_version,
-               cape_key, cape_version, ad_free, created_at
+               cape_key, cape_version, created_at
         FROM users
         ORDER BY created_at DESC
         """
     )
     users = [_public_user(r) for r in rows]
     fr_row = db.query_one("SELECT COUNT(*) AS cnt FROM friendships WHERE status = 'accepted'")
-    pay_row = db.query_one("SELECT COUNT(*) AS cnt FROM payments WHERE status = 'succeeded'")
     return {
         "stats": {
             "total_users": len(users),
-            "ad_free_count": sum(1 for u in users if u["ad_free"]),
             "custom_skins_count": sum(1 for u in users if u["has_custom_skin"]),
             "friendships_count": int(fr_row["cnt"]) if fr_row else 0,
-            "payments_succeeded": int(pay_row["cnt"]) if pay_row else 0,
         },
         "users": users,
     }
-
-
-@app.post("/admin/users/{user_id}/ad-free")
-def admin_set_ad_free(
-    user_id: int,
-    body: AdminAdFreeBody,
-    _admin: dict[str, Any] = Depends(require_admin),
-) -> dict[str, Any]:
-    target = db.query_one("SELECT * FROM users WHERE id = %s", (user_id,))
-    if not target:
-        raise HTTPException(status_code=404, detail="Пользователь не найден")
-    now = int(time.time()) if body.ad_free else None
-    db.execute(
-        "UPDATE users SET ad_free = %s, ad_free_at = %s WHERE id = %s",
-        (1 if body.ad_free else 0, now, user_id),
-    )
-    updated = db.query_one("SELECT * FROM users WHERE id = %s", (user_id,))
-    assert updated is not None
-    return _public_user(updated)
 
 
 @app.delete("/admin/users/{user_id}")
@@ -467,113 +439,6 @@ def admin_delete_user(
     deleted = db.execute("DELETE FROM users WHERE id = %s", (user_id,))
     if not deleted:
         raise HTTPException(status_code=404, detail="Пользователь не найден")
-    return {"ok": True}
-
-
-@app.get("/billing/status")
-def billing_status(user: dict[str, Any] = Depends(current_user)) -> dict[str, Any]:
-    last_p = db.query_one(
-        """
-        SELECT provider_payment_id, amount_rub, status, confirmation_url, created_at
-        FROM payments
-        WHERE user_id = %s
-        ORDER BY created_at DESC
-        LIMIT 1
-        """,
-        (user["id"],),
-    )
-    return {
-        "ad_free": bool(user.get("ad_free") or 0),
-        "price_rub": settings.adfree_price_rub,
-        "payment_configured": payments_configured(),
-        "provider": "yookassa",
-        "last_payment": last_p,
-    }
-
-
-@app.post("/billing/create")
-def billing_create(user: dict[str, Any] = Depends(current_user)) -> dict[str, Any]:
-    if bool(user.get("ad_free") or 0):
-        raise HTTPException(status_code=400, detail="Реклама уже отключена навсегда для этого аккаунта")
-    try:
-        data = create_yookassa_payment(int(user["id"]), str(user["username"]))
-    except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc))
-
-    pid = str(data.get("id") or "")
-    status = str(data.get("status") or "pending")
-    conf_url = (data.get("confirmation") or {}).get("confirmation_url")
-    now = int(time.time())
-    db.execute(
-        """
-        INSERT INTO payments (user_id, provider, provider_payment_id, amount_rub, status, confirmation_url, created_at, updated_at)
-        VALUES (%s, 'yookassa', %s, %s, %s, %s, %s, %s)
-        """,
-        (user["id"], pid, settings.adfree_price_rub, status, conf_url, now, now),
-    )
-    return {
-        "payment_id": pid,
-        "status": status,
-        "amount_rub": settings.adfree_price_rub,
-        "confirmation_url": conf_url,
-    }
-
-
-def _apply_verified_payment(payment_id: str) -> dict[str, Any]:
-    data = fetch_yookassa_payment(payment_id)
-    status = str(data.get("status") or "pending")
-    amount_val = str((data.get("amount") or {}).get("value") or "0")
-    currency = str((data.get("amount") or {}).get("currency") or "")
-    now = int(time.time())
-
-    row = db.query_one(
-        "SELECT * FROM payments WHERE provider_payment_id = %s",
-        (payment_id,),
-    )
-    if row:
-        db.execute(
-            "UPDATE payments SET status = %s, updated_at = %s WHERE id = %s",
-            (status, now, row["id"]),
-        )
-        if status == "succeeded" and currency == "RUB" and float(amount_val) >= settings.adfree_price_rub:
-            db.execute(
-                "UPDATE users SET ad_free = 1, ad_free_at = %s WHERE id = %s",
-                (now, row["user_id"]),
-            )
-    return {"payment_id": payment_id, "status": status}
-
-
-@app.post("/billing/check/{payment_id}")
-def billing_check(payment_id: str, user: dict[str, Any] = Depends(current_user)) -> dict[str, Any]:
-    row = db.query_one(
-        "SELECT * FROM payments WHERE provider_payment_id = %s AND user_id = %s",
-        (payment_id, user["id"]),
-    )
-    if not row:
-        raise HTTPException(status_code=404, detail="Платёж не найден")
-    try:
-        res = _apply_verified_payment(payment_id)
-    except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc))
-    updated = db.query_one("SELECT * FROM users WHERE id = %s", (user["id"],))
-    assert updated is not None
-    return {"status": res["status"], "ad_free": bool(updated.get("ad_free") or 0)}
-
-
-@app.post("/billing/yookassa/webhook")
-async def yookassa_webhook(request: Request) -> dict[str, Any]:
-    try:
-        body = await request.json()
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid JSON")
-    obj = body.get("object") or {}
-    pid = str(obj.get("id") or "").strip()
-    if not pid:
-        return {"ok": True}
-    try:
-        _apply_verified_payment(pid)
-    except Exception:
-        pass
     return {"ok": True}
 
 

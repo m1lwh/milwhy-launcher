@@ -17,12 +17,11 @@
       <a href="index.html" class="brand">
         <img src="assets/mark.svg" alt="Milwhy" width="24" height="24">
         <span>Milwhy</span>
-        <span class="brand-ver">ADMIN</span>
       </a>
       <nav class="nav" id="site-nav" aria-label="Навигация">
-        <a href="index.html">На главную</a>
+        <a href="index.html">Главная</a>
         <a href="account.html">Аккаунт</a>
-        <a href="admin.html" class="active">Админ-панель</a>
+        <a href="admin.html" class="active">Админ</a>
       </nav>
       <div class="topbar-actions">
         <button type="button" class="btn btn-sm btn-ghost mono" id="site-theme-toggle">ПЕРГАМЕНТ</button>
@@ -36,12 +35,9 @@
       <div class="container">
         <div class="eyebrow">
           <span class="eyebrow-sq" aria-hidden="true"></span>
-          <span>Доступ только для администратора m1lwh</span>
+          <span>Администратор m1lwh</span>
         </div>
         <h1 class="display section-title" style="margin-top:14px;">Пользователи</h1>
-        <p class="hero-lead">
-          Просмотр всех зарегистрированных аккаунтов, проверка загруженных скинов и ручное управление статусом отключения рекламы.
-        </p>
       </div>
     </section>
 
@@ -50,17 +46,16 @@
         <div id="adm-notice" class="notice-bar" style="display:none;" role="status"></div>
 
         <div id="adm-gate" class="split-pane" style="border:1px solid var(--line);display:none;">
-          <h2 class="display" style="font-size:1.15rem;text-transform:uppercase;margin:0 0 10px;">Требуется вход администратора</h2>
-          <p style="margin:0 0 18px;color:var(--ink-muted);">Войдите в аккаунт администратора на странице личного кабинета.</p>
-          <a href="account.html" class="btn btn-primary">Перейти ко входу</a>
+          <h2 class="display" style="font-size:1.1rem;text-transform:uppercase;margin:0 0 12px;">Требуется вход администратора</h2>
+          <a href="account.html" class="btn btn-primary">Войти</a>
         </div>
 
         <div id="adm-panel" style="display:none;">
-          <div class="kpi-strip" id="adm-stats"></div>
+          <div class="kpi-strip kpi-strip-3" id="adm-stats"></div>
 
           <div class="adm-toolbar">
-            <input type="text" id="adm-search" class="adm-search" aria-label="Поиск по нику или UUID">
-            <button type="button" class="btn btn-sm" id="adm-refresh">Обновить список</button>
+            <input type="text" id="adm-search" class="adm-search" aria-label="Поиск">
+            <button type="button" class="btn btn-sm" id="adm-refresh">Обновить</button>
           </div>
 
           <div style="overflow-x:auto;">
@@ -72,7 +67,6 @@
                   <th>UUID</th>
                   <th>Модель</th>
                   <th>Регистрация</th>
-                  <th>Без рекламы</th>
                   <th>Действия</th>
                 </tr>
               </thead>
@@ -86,7 +80,7 @@
 
   <footer class="footer">
     <div class="container footer-bottom" style="padding-top:0;">
-      <span>Milwhy Launcher · m1lwh · 2026</span>
+      <span>Milwhy Launcher · 2026</span>
       <span><a href="index.html">Главная</a> · <a href="account.html">Аккаунт</a></span>
     </div>
   </footer>

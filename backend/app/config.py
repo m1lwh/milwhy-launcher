@@ -53,12 +53,6 @@ class Settings:
         ).resolve()
 
         self.admin_username: str = os.getenv("ADMIN_USERNAME", "m1lwh").strip().lower()
-        self.yookassa_shop_id: str = os.getenv("YOOKASSA_SHOP_ID", "").strip()
-        self.yookassa_secret_key: str = os.getenv("YOOKASSA_SECRET_KEY", "").strip()
-        self.adfree_price_rub: int = 100
-        self.site_account_url: str = os.getenv(
-            "SITE_ACCOUNT_URL", "https://m1lwh.github.io/milwhy-launcher/account.html"
-        ).strip()
 
 
 settings = Settings()
