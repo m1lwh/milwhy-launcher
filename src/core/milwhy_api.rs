@@ -1,0 +1,418 @@
+use crate::models::account::Account;
+use serde::{Deserialize, Serialize};
+use std::io::Write;
+use std::net::{SocketAddr, TcpStream};
+use std::time::Duration;
+
+pub const MILWHY_API_URL: &str = "https://milwhy-launcher-api.onrender.com";
+pub const MILWHY_SITE_URL: &str = "https://m1lwh.github.io/milwhy-launcher/account.html";
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct ApiUser {
+    pub id: i64,
+    pub uuid: String,
+    pub username: String,
+    #[serde(default)]
+    pub skin_url: Option<String>,
+    #[serde(default)]
+    pub skin_model: Option<String>,
+    #[serde(default)]
+    pub cape_url: Option<String>,
+    #[serde(default)]
+    pub is_admin: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct AuthResponse {
+    pub access_token: String,
+    pub refresh_token: String,
+    pub user: ApiUser,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+pub struct FriendPresence {
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub is_public_server: bool,
+    #[serde(default)]
+    pub mc_version: Option<String>,
+    #[serde(default)]
+    pub server_host: Option<String>,
+    #[serde(default)]
+    pub server_port: Option<u16>,
+    #[serde(default)]
+    pub server_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct FriendEntry {
+    pub id: i64,
+    pub user_id: i64,
+    pub uuid: String,
+    pub username: String,
+    #[serde(default)]
+    pub skin_url: Option<String>,
+    #[serde(default)]
+    pub presence: FriendPresence,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+pub struct FriendsResponse {
+    #[serde(default)]
+    pub friends: Vec<FriendEntry>,
+    #[serde(default)]
+    pub incoming: Vec<FriendEntry>,
+    #[serde(default)]
+    pub outgoing: Vec<FriendEntry>,
+}
+
+#[derive(Debug, Clone)]
+pub struct QuickConnectTarget {
+    pub host: String,
+    pub port: u16,
+    pub mc_version: String,
+}
+
+fn clean_base(api_url: &str) -> String {
+    api_url.trim().trim_end_matches('/').to_string()
+}
+
+fn extract_error(resp_err: ureq::Error) -> String {
+    match resp_err {
+        ureq::Error::Status(_, resp) => {
+            let text = resp.into_string().unwrap_or_default();
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
+                if let Some(d) = v.get("detail").and_then(|x| x.as_str()) {
+                    return d.to_string();
+                }
+            }
+            if text.is_empty() {
+                "Ошибка сервера".to_string()
+            } else {
+                text
+            }
+        }
+        ureq::Error::Transport(t) => format!("Нет связи с сервером: {}", t),
+    }
+}
+
+pub fn user_to_account(user: &ApiUser) -> Account {
+    Account::new_milwhy(
+        user.username.clone(),
+        user.uuid.clone(),
+        user.skin_url.clone(),
+    )
+}
+
+pub enum RefreshError {
+    Unauthorized,
+    Transient(String),
+}
+
+pub fn register(api_url: &str, username: &str, password: &str) -> Result<AuthResponse, String> {
+    let url = format!("{}/auth/register", clean_base(api_url));
+    let resp = ureq::post(&url)
+        .timeout(Duration::from_secs(30))
+        .set("User-Agent", "MilwhyLauncher/0.1")
+        .send_json(serde_json::json!({
+            "username": username.trim(),
+            "password": password,
+        }))
+        .map_err(extract_error)?;
+    resp.into_json::<AuthResponse>().map_err(|e| e.to_string())
+}
+
+pub fn login(api_url: &str, username: &str, password: &str) -> Result<AuthResponse, String> {
+    let url = format!("{}/auth/login", clean_base(api_url));
+    let resp = ureq::post(&url)
+        .timeout(Duration::from_secs(30))
+        .set("User-Agent", "MilwhyLauncher/0.1")
+        .send_json(serde_json::json!({
+            "username": username.trim(),
+            "password": password,
+        }))
+        .map_err(extract_error)?;
+    resp.into_json::<AuthResponse>().map_err(|e| e.to_string())
+}
+
+pub fn refresh_checked(api_url: &str, refresh_token: &str) -> Result<AuthResponse, RefreshError> {
+    let url = format!("{}/auth/refresh", clean_base(api_url));
+    let resp = match ureq::post(&url)
+        .timeout(Duration::from_secs(30))
+        .set("User-Agent", "MilwhyLauncher/0.1")
+        .send_json(serde_json::json!({
+            "refresh_token": refresh_token,
+        })) {
+        Ok(r) => r,
+        Err(ureq::Error::Status(code, r)) => {
+            let msg = extract_error(ureq::Error::Status(code, r));
+            if code == 401 || code == 403 {
+                return Err(RefreshError::Unauthorized);
+            }
+            return Err(RefreshError::Transient(msg));
+        }
+        Err(e) => return Err(RefreshError::Transient(extract_error(e))),
+    };
+    resp.into_json::<AuthResponse>()
+        .map_err(|e| RefreshError::Transient(e.to_string()))
+}
+
+pub fn logout(api_url: &str, refresh_token: &str) -> Result<(), String> {
+    let url = format!("{}/auth/logout", clean_base(api_url));
+    let _ = ureq::post(&url)
+        .timeout(Duration::from_secs(10))
+        .set("User-Agent", "MilwhyLauncher/0.1")
+        .send_json(serde_json::json!({
+            "refresh_token": refresh_token,
+        }));
+    Ok(())
+}
+
+pub fn fetch_friends(api_url: &str, access_token: &str) -> Result<FriendsResponse, String> {
+    let url = format!("{}/friends", clean_base(api_url));
+    let resp = ureq::get(&url)
+        .timeout(Duration::from_secs(15))
+        .set("User-Agent", "MilwhyLauncher/0.1")
+        .set("Authorization", &format!("Bearer {}", access_token))
+        .call()
+        .map_err(extract_error)?;
+    resp.into_json::<FriendsResponse>()
+        .map_err(|e| e.to_string())
+}
+
+pub fn send_friend_request(
+    api_url: &str,
+    access_token: &str,
+    username: &str,
+) -> Result<String, String> {
+    let url = format!("{}/friends/request", clean_base(api_url));
+    let resp = ureq::post(&url)
+        .timeout(Duration::from_secs(15))
+        .set("User-Agent", "MilwhyLauncher/0.1")
+        .set("Authorization", &format!("Bearer {}", access_token))
+        .send_json(serde_json::json!({ "username": username.trim() }))
+        .map_err(extract_error)?;
+    let v: serde_json::Value = resp.into_json().map_err(|e| e.to_string())?;
+    let st = v.get("status").and_then(|s| s.as_str()).unwrap_or("pending");
+    Ok(if st == "accepted" {
+        format!("{} добавлен в друзья", username.trim())
+    } else {
+        format!("Заявка отправлена: {}", username.trim())
+    })
+}
+
+pub fn accept_friend_request(
+    api_url: &str,
+    access_token: &str,
+    request_id: i64,
+) -> Result<(), String> {
+    let url = format!("{}/friends/accept", clean_base(api_url));
+    ureq::post(&url)
+        .timeout(Duration::from_secs(15))
+        .set("User-Agent", "MilwhyLauncher/0.1")
+        .set("Authorization", &format!("Bearer {}", access_token))
+        .send_json(serde_json::json!({ "request_id": request_id }))
+        .map_err(extract_error)?;
+    Ok(())
+}
+
+pub fn reject_friend_request(
+    api_url: &str,
+    access_token: &str,
+    request_id: i64,
+) -> Result<(), String> {
+    let url = format!("{}/friends/reject", clean_base(api_url));
+    ureq::post(&url)
+        .timeout(Duration::from_secs(15))
+        .set("User-Agent", "MilwhyLauncher/0.1")
+        .set("Authorization", &format!("Bearer {}", access_token))
+        .send_json(serde_json::json!({ "request_id": request_id }))
+        .map_err(extract_error)?;
+    Ok(())
+}
+
+pub fn delete_friend(api_url: &str, access_token: &str, friend_id: i64) -> Result<(), String> {
+    let url = format!("{}/friends/{}", clean_base(api_url), friend_id);
+    ureq::delete(&url)
+        .timeout(Duration::from_secs(15))
+        .set("User-Agent", "MilwhyLauncher/0.1")
+        .set("Authorization", &format!("Bearer {}", access_token))
+        .call()
+        .map_err(extract_error)?;
+    Ok(())
+}
+
+pub fn update_presence(
+    api_url: &str,
+    access_token: &str,
+    status: &str,
+    is_public_server: bool,
+    mc_version: Option<&str>,
+    server_host: Option<&str>,
+    server_port: Option<u16>,
+    server_name: Option<&str>,
+) -> Result<(), String> {
+    let url = format!("{}/presence/update", clean_base(api_url));
+    let _ = ureq::post(&url)
+        .timeout(Duration::from_secs(10))
+        .set("User-Agent", "MilwhyLauncher/0.1")
+        .set("Authorization", &format!("Bearer {}", access_token))
+        .send_json(serde_json::json!({
+            "status": status,
+            "is_public_server": is_public_server,
+            "mc_version": mc_version,
+            "server_host": server_host,
+            "server_port": server_port,
+            "server_name": server_name,
+        }))
+        .map_err(extract_error)?;
+    Ok(())
+}
+
+pub fn mc_supports_quick_play(version_id: &str) -> bool {
+    let lower = version_id.to_lowercase();
+    let mut parts = lower
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|s| !s.is_empty());
+    let major = parts.next().and_then(|s| s.parse::<u32>().ok()).unwrap_or(0);
+    let minor = parts.next().and_then(|s| s.parse::<u32>().ok()).unwrap_or(0);
+    major > 1 || (major == 1 && minor >= 20)
+}
+
+pub fn send_loopback_connect(
+    port: u16,
+    token: &str,
+    host: &str,
+    mc_port: u16,
+) -> Result<(), String> {
+    let addr: SocketAddr = format!("127.0.0.1:{}", port)
+        .parse()
+        .map_err(|e| format!("{}", e))?;
+    let mut stream = TcpStream::connect_timeout(&addr, Duration::from_millis(800))
+        .map_err(|e| format!("Хук клиента не отвечает: {}", e))?;
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(800)));
+    let payload = serde_json::json!({
+        "token": token,
+        "action": "connect",
+        "host": host,
+        "port": mc_port,
+    });
+    let mut line = payload.to_string();
+    line.push('\n');
+    stream
+        .write_all(line.as_bytes())
+        .map_err(|e| format!("Ошибка отправки команды клиенту: {}", e))?;
+    let _ = stream.flush();
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+const KEYRING_SERVICE: &str = "milwhy-launcher";
+#[cfg(target_os = "macos")]
+const KEYRING_ACCOUNT: &str = "refresh_token";
+#[cfg(target_os = "macos")]
+use std::process::Command;
+
+#[cfg(target_os = "linux")]
+fn session_token_path() -> std::path::PathBuf {
+    crate::core::storage::config_dir().join(".session")
+}
+
+pub fn save_refresh_token(token: &str) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let path = session_token_path();
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        std::fs::write(&path, token.trim()).map_err(|e| format!("save session: {}", e))?;
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+        Ok(())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let st = Command::new("security")
+            .args([
+                "add-generic-password",
+                "-U",
+                "-a",
+                KEYRING_ACCOUNT,
+                "-s",
+                KEYRING_SERVICE,
+                "-w",
+                token,
+            ])
+            .status()
+            .map_err(|e| format!("security: {}", e))?;
+        if st.success() {
+            Ok(())
+        } else {
+            Err("Не удалось сохранить токен в macOS Keychain".to_string())
+        }
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        let _ = token;
+        Err("Системный keyring не поддерживается на этой платформе".to_string())
+    }
+}
+
+pub fn load_refresh_token() -> Option<String> {
+    #[cfg(target_os = "linux")]
+    {
+        let path = session_token_path();
+        let raw = std::fs::read_to_string(&path).ok()?;
+        let trimmed = raw.trim().to_string();
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed)
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let out = Command::new("security")
+            .args([
+                "find-generic-password",
+                "-a",
+                KEYRING_ACCOUNT,
+                "-s",
+                KEYRING_SERVICE,
+                "-w",
+            ])
+            .output()
+            .ok()?;
+        if out.status.success() {
+            let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if !s.is_empty() {
+                return Some(s);
+            }
+        }
+        None
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        None
+    }
+}
+
+pub fn delete_refresh_token() {
+    #[cfg(target_os = "linux")]
+    {
+        let _ = std::fs::remove_file(session_token_path());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = Command::new("security")
+            .args([
+                "delete-generic-password",
+                "-a",
+                KEYRING_ACCOUNT,
+                "-s",
+                KEYRING_SERVICE,
+            ])
+            .status();
+    }
+}

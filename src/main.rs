@@ -1,0 +1,92 @@
+mod app;
+mod core;
+mod i18n;
+mod models;
+mod theme;
+mod ui;
+
+use app::MilwhyApp;
+use egui::{FontData, FontDefinitions, FontFamily, Vec2};
+use std::sync::Arc;
+
+fn setup_fonts(ctx: &egui::Context) {
+    let mut fonts = FontDefinitions::default();
+
+    let regular = include_bytes!("../assets/fonts/NotoSans-Regular.ttf");
+    let semibold = include_bytes!("../assets/fonts/NotoSans-SemiBold.ttf");
+    let mono = include_bytes!("../assets/fonts/NotoSansMono-Regular.ttf");
+
+    fonts.font_data.insert(
+        "noto_regular".to_owned(),
+        Arc::new(FontData::from_static(regular)),
+    );
+    fonts.font_data.insert(
+        "noto_semibold".to_owned(),
+        Arc::new(FontData::from_static(semibold)),
+    );
+    fonts.font_data.insert(
+        "noto_mono".to_owned(),
+        Arc::new(FontData::from_static(mono)),
+    );
+
+    fonts
+        .families
+        .entry(FontFamily::Proportional)
+        .or_default()
+        .insert(0, "noto_regular".to_owned());
+    fonts
+        .families
+        .entry(FontFamily::Name("semibold".into()))
+        .or_default()
+        .push("noto_semibold".to_owned());
+    fonts
+        .families
+        .entry(FontFamily::Name("semibold".into()))
+        .or_default()
+        .push("noto_regular".to_owned());
+    fonts
+        .families
+        .entry(FontFamily::Monospace)
+        .or_default()
+        .insert(0, "noto_mono".to_owned());
+
+    ctx.set_fonts(fonts);
+}
+
+fn load_window_icon() -> egui::IconData {
+    let bytes = include_bytes!("../assets/images/app_icon.png");
+    if let Ok(img) = image::load_from_memory(bytes) {
+        let rgba = img.to_rgba8();
+        let (width, height) = rgba.dimensions();
+        return egui::IconData {
+            rgba: rgba.into_raw(),
+            width,
+            height,
+        };
+    }
+    egui::IconData {
+        rgba: vec![0; 4],
+        width: 1,
+        height: 1,
+    }
+}
+
+fn main() -> eframe::Result<()> {
+    let native_options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title("Milwhy Launcher")
+            .with_inner_size(Vec2::new(1120.0, 700.0))
+            .with_min_inner_size(Vec2::new(920.0, 580.0))
+            .with_icon(Arc::new(load_window_icon())),
+        ..Default::default()
+    };
+
+    eframe::run_native(
+        "Milwhy Launcher",
+        native_options,
+        Box::new(|cc| {
+            setup_fonts(&cc.egui_ctx);
+            Ok(Box::new(MilwhyApp::new(cc)))
+        }),
+    )
+}
