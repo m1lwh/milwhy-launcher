@@ -1,3 +1,4 @@
+import json
 import time
 from contextlib import asynccontextmanager
 from typing import Any
@@ -37,6 +38,7 @@ from .skins import validate_and_sanitize_texture
 from .steve import build_steve_png
 from .storage import storage
 from .ws import presence_hub
+from . import yggdrasil
 
 REFRESH_COOKIE = "milwhy_refresh"
 
@@ -45,6 +47,7 @@ REFRESH_COOKIE = "milwhy_refresh"
 async def lifespan(_app: FastAPI):
     db.init_schema()
     db.cleanup_expired_tokens()
+    yggdrasil.ensure_key()
     yield
 
 
@@ -623,6 +626,86 @@ async def ws_presence(websocket: WebSocket, token: str = ""):
         pass
     finally:
         await presence_hub.disconnect(user_id, websocket)
+
+
+# --- Yggdrasil / authlib-injector compatible API ---
+
+
+@app.get("/")
+def yggdrasil_root() -> dict[str, Any]:
+    return yggdrasil.metadata()
+
+
+@app.get("/sessionserver/session/minecraft/profile/{uuid}")
+def yggdrasil_profile(uuid: str, unsigned: bool = False) -> RawResponse:
+    prof = yggdrasil.profile(uuid)
+    if prof is None:
+        return RawResponse(status_code=204, headers={"Cache-Control": "no-store"})
+    if unsigned:
+        props = [
+            {"name": "textures", "value": p["value"]}
+            for p in prof.get("properties", [])
+        ]
+        prof = {"id": prof["id"], "name": prof["name"], "properties": props}
+    return RawResponse(
+        content=json.dumps(prof, ensure_ascii=False).encode("utf-8"),
+        media_type="application/json; charset=utf-8",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.post("/sessionserver/session/minecraft/join")
+async def yggdrasil_join(request: Request) -> RawResponse:
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    if not isinstance(body, dict):
+        body = {}
+    selected = str(body.get("selectedProfile") or "")
+    server_id = str(body.get("serverId") or "")
+    if not server_id or not yggdrasil.record_join(selected, server_id):
+        return RawResponse(
+            content=b'{"error":"ForbiddenOperationException","errorMessage":"Invalid token."}',
+            status_code=403,
+            media_type="application/json",
+        )
+    return RawResponse(status_code=204)
+
+
+@app.get("/sessionserver/session/minecraft/hasJoined")
+def yggdrasil_has_joined(username: str = "", serverId: str = "") -> RawResponse:
+    prof = yggdrasil.has_joined(username, serverId)
+    if prof is None:
+        return RawResponse(status_code=204, headers={"Cache-Control": "no-store"})
+    return RawResponse(
+        content=json.dumps(prof, ensure_ascii=False).encode("utf-8"),
+        media_type="application/json; charset=utf-8",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.post("/api/profiles/minecraft")
+async def yggdrasil_profiles_by_name(request: Request) -> list[dict[str, str]]:
+    try:
+        names = await request.json()
+    except Exception:
+        names = []
+    if not isinstance(names, list):
+        names = []
+    return yggdrasil.lookup_names([str(n) for n in names])
+
+
+@app.get("/textures/{uuid}/{kind}/{digest}")
+def yggdrasil_texture(uuid: str, kind: str, digest: str) -> RawResponse:
+    data = yggdrasil.texture_response(uuid, kind, digest)
+    if data is None:
+        raise HTTPException(status_code=404, detail="Not found")
+    return RawResponse(
+        content=data,
+        media_type="image/png",
+        headers={"Cache-Control": "public, max-age=31536000, immutable"},
+    )
 
 
 @app.exception_handler(Exception)

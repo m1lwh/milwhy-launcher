@@ -53,6 +53,22 @@ class TextureStorage:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
 
+    def get_bytes(self, key: str) -> Optional[bytes]:
+        safe_key = key.lstrip("/").replace("..", "")
+        if self.use_s3 and self._client is not None:
+            try:
+                obj = self._client.get_object(Bucket=settings.s3_bucket, Key=safe_key)
+                return obj["Body"].read()
+            except Exception:
+                return None
+        path = self.get_local_path(safe_key)
+        if path is None:
+            return None
+        try:
+            return path.read_bytes()
+        except OSError:
+            return None
+
     def get_local_path(self, key: str) -> Optional[Path]:
         if self.use_s3:
             return None
