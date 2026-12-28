@@ -210,7 +210,6 @@ pub fn launcher_rss_mb() -> f32 {
         }
     }
     #[cfg(target_os = "windows")]
-    // SAFETY: plain C struct of integers, passed with its own size.
     unsafe {
         use windows_sys::Win32::System::ProcessStatus::{
             K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
@@ -223,12 +222,10 @@ pub fn launcher_rss_mb() -> f32 {
         }
     }
     #[cfg(target_os = "macos")]
-    // SAFETY: the buffer is the struct that belongs to RUSAGE_INFO_V0.
     unsafe {
         let mut info: libc::rusage_info_v0 = std::mem::zeroed();
         let buf = std::ptr::addr_of_mut!(info).cast();
         if libc::proc_pid_rusage(std::process::id() as i32, libc::RUSAGE_INFO_V0, buf) == 0 {
-            // The value Activity Monitor shows as "Memory".
             return info.ri_phys_footprint as f32 / (1024.0 * 1024.0);
         }
     }

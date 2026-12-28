@@ -81,6 +81,13 @@ fn load_window_icon() -> egui::IconData {
 }
 
 fn main() -> eframe::Result<()> {
+    if std::env::args_os().nth(1).is_some_and(|arg| arg == "--version") {
+        println!("Milwhy Launcher {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
+    if core::updater::try_update_and_launch().unwrap_or(false) {
+        return Ok(());
+    }
     core::memory::limit_heap_growth();
     let native_options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()

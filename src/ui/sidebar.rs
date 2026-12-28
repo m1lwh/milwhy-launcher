@@ -194,8 +194,6 @@ pub fn show(app: &mut MilwhyApp, ctx: &egui::Context, p: &Palette, s: &Strings) 
                         .inner_margin(egui::Margin::symmetric(12, 9))
                         .show(ui, |ui| {
                             let card_w = ui.available_width();
-                            // Fixed height: a free vertical layout inside the
-                            // bottom-up sidebar would expand to all remaining height.
                             ui.allocate_ui_with_layout(
                                 Vec2::new(card_w, 42.0),
                                 egui::Layout::top_down(egui::Align::Min),

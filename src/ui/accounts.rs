@@ -300,7 +300,6 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                     });
                 });
 
-                // The Ely.by column is shorter: a kitten fills the rest.
                 let top = cols[0].min_rect().bottom() + 12.0;
                 let side = cols[1].min_rect().bottom() - top;
                 if side >= 80.0 {

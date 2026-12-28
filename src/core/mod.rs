@@ -17,3 +17,4 @@ pub mod mojang;
 pub mod perf_check;
 pub mod skin_server;
 pub mod storage;
+pub mod updater;

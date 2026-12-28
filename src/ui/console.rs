@@ -12,8 +12,6 @@ use egui::{
 
 pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
     let idle = app.running_child.is_none();
-    // Fastfetch is the empty-state screen only until the first launch in this
-    // launcher session. After the game exits/crashes we keep showing the logs.
     let show_fastfetch = idle && !app.game_started_once;
     let ff_info = if show_fastfetch {
         fastfetch::shared()
@@ -358,7 +356,6 @@ fn draw_fastfetch(ui: &mut egui::Ui, info: &SystemInfo) {
         });
     });
 
-    // Keep enough height for the logo even when the details column is shorter.
     let details_bottom = 4.0 + (info.details.len() as f32 + 3.0) * 16.2;
     let logo_bottom = 4.0 + info.logo.len() as f32 * logo_line_h + 10.0;
     let target_h = details_bottom.max(logo_bottom);

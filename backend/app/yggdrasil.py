@@ -64,7 +64,6 @@ def ensure_key() -> rsa.RSAPrivateKey:
             )
             _private_key = key
         except Exception:
-            # Another worker may have won the creation race.
             row = db.query_one("SELECT value FROM server_settings WHERE name = %s", (_KEY_NAME,))
             if not row or not row.get("value"):
                 raise
@@ -152,7 +151,6 @@ def signed_profile(row: dict[str, Any]) -> dict[str, Any]:
     cape = _texture_info(row, "cape", cape_data)
     if cape is not None:
         textures["CAPE"] = {"url": cape["url"]}
-    # Mojang returns an unsigned, texture-less profile when nothing is set.
     if not textures:
         return {
             "id": uuid,
@@ -226,7 +224,6 @@ def record_join(selected_profile: str, server_id: str, access_token: str = "") -
     with _join_lock:
         now = time.time()
         _joins[uuid] = (str(server_id), now + JOIN_TTL_SEC)
-        # Keep the map small on a long-running instance.
         if len(_joins) > 2048:
             for k, (_, exp) in list(_joins.items()):
                 if exp < now:

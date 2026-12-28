@@ -1,7 +1,14 @@
-window.MILWHY_API_CONFIG = {
-  baseUrl:
-    localStorage.getItem("milwhy_api_url") ||
-    (location.hostname === "127.0.0.1" || location.hostname === "localhost"
-      ? "http://127.0.0.1:8000"
-      : "https://milwhy-launcher-api.onrender.com")
-};
+(function () {
+  var apiOrigin = "https://milwhy-launcher-api.onrender.com";
+  var isLocal = location.hostname === "127.0.0.1" || location.hostname === "localhost";
+  if (location.hostname === "m1lwh.github.io") {
+    var path = location.pathname.replace(/^\/milwhy-launcher(?=\/|$)/, "") || "/";
+    location.replace(apiOrigin + path + location.search + location.hash);
+    return;
+  }
+  window.MILWHY_API_CONFIG = {
+    baseUrl: isLocal
+      ? localStorage.getItem("milwhy_api_url") || "http://127.0.0.1:8000"
+      : location.origin
+  };
+})();

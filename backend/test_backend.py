@@ -55,11 +55,9 @@ def main() -> None:
         r = client.get("/health")
         assert r.status_code == 200 and r.json()["db"] == "connected", r.text
 
-        # Weak password rejected
         r = client.post("/auth/register", json={"username": "Alice", "password": "short"})
         assert r.status_code == 400, r.text
 
-        # Register Alice & Bob
         ra = client.post("/auth/register", json={"username": "Alice_01", "password": "Password123"})
         assert ra.status_code == 201, ra.text
         alice = ra.json()
@@ -68,7 +66,6 @@ def main() -> None:
         assert alice["user"]["profile_visibility"] == "public", alice
         assert alice["user"]["avatar_url"] is None and alice["user"]["cover_url"] is None
 
-        # Case-insensitive duplicate rejected
         rd = client.post("/auth/register", json={"username": "alice_01", "password": "Password123"})
         assert rd.status_code == 409, rd.text
 
@@ -85,7 +82,6 @@ def main() -> None:
         assert radm.json()["user"]["is_admin"] is True
         tadmin = radm.json()["access_token"]
 
-        # Refresh token rotation + reuse detection
         rr = client.post("/auth/refresh", json={"refresh_token": rfa})
         assert rr.status_code == 200, rr.text
         ta2 = rr.json()["access_token"]
@@ -95,17 +91,14 @@ def main() -> None:
         r_reuse = client.post("/auth/refresh", json={"refresh_token": rfa})
         assert r_reuse.status_code == 401, r_reuse.text
 
-        # Family revoked after reuse
         r_revoked = client.post("/auth/refresh", json={"refresh_token": rfa2})
         assert r_revoked.status_code == 401, r_revoked.text
 
-        # Re-login Alice
         rl = client.post("/auth/login", json={"username": "alice_01", "password": "Password123"})
         assert rl.status_code == 200, rl.text
         ta = rl.json()["access_token"]
         rfa3 = rl.json()["refresh_token"]
 
-        # Cookie-only refresh rejects cross-site origin, accepts allowed origin
         r_bad_origin = client.post(
             "/auth/refresh",
             cookies={"milwhy_refresh": rfa3},
@@ -120,7 +113,22 @@ def main() -> None:
         assert r_ok_origin.status_code == 200, r_ok_origin.text
         ta = r_ok_origin.json()["access_token"]
 
-        # Reject fake PNG
+        r_web = client.post(
+            "/auth/login",
+            json={"username": "alice_01", "password": "Password123"},
+            headers={"Origin": "https://m1lwh.github.io"},
+        )
+        assert r_web.status_code == 200 and "refresh_token" not in r_web.json(), r_web.text
+        assert "milwhy_refresh" in r_web.cookies
+        r_web_refresh = client.post(
+            "/auth/refresh",
+            json={},
+            headers={"Origin": "https://m1lwh.github.io"},
+        )
+        assert r_web_refresh.status_code == 200, r_web_refresh.text
+        assert "refresh_token" not in r_web_refresh.json()
+        ta = r_web_refresh.json()["access_token"]
+
         r_bad = client.post(
             "/me/skin",
             headers=auth(ta),
@@ -129,7 +137,6 @@ def main() -> None:
         )
         assert r_bad.status_code == 400, r_bad.text
 
-        # Reject wrong dimensions
         r_dim = client.post(
             "/me/skin",
             headers=auth(ta),
@@ -138,7 +145,6 @@ def main() -> None:
         )
         assert r_dim.status_code == 400, r_dim.text
 
-        # Accept valid 64x64 PNG
         r_ok = client.post(
             "/me/skin",
             headers=auth(ta),
@@ -149,11 +155,9 @@ def main() -> None:
         assert r_ok.json()["skin_model"] == "slim"
         assert "?v=" in r_ok.json()["skin_url"]
 
-        # Public textures endpoint
         r_tex = client.get("/users/alice_01/textures")
         assert r_tex.status_code == 200 and r_tex.json()["skin_model"] == "slim", r_tex.text
 
-        # Animated GIF capes are stored and exposed as time-varying signed textures.
         r_gif_cape = client.post(
             "/me/skin",
             headers=auth(ta),
@@ -174,7 +178,6 @@ def main() -> None:
         r_cape_frame = client.get(cape_path)
         assert r_cape_frame.status_code == 200 and r_cape_frame.headers["content-type"].startswith("image/png")
 
-        # Profile fields and validation
         r_bad_vis = client.patch(
             "/me/profile", headers=auth(ta), json={"profile_visibility": "everyone"}
         )
@@ -194,7 +197,6 @@ def main() -> None:
         assert pdata["profile_status"] == "Строю <b>базу</b>", pdata
         assert pdata["profile_bio"] == "Описание\nв две строки", pdata
 
-        # Avatar / cover upload + moderation
         r_fake_avatar = client.post(
             "/me/profile/avatar",
             headers=auth(ta),
@@ -215,7 +217,6 @@ def main() -> None:
         )
         assert r_cov.status_code == 200 and r_cov.json()["cover_status"] == "pending", r_cov.text
 
-        # Non-admin cannot see moderation queue
         assert client.get("/admin/moderation", headers=auth(tb)).status_code == 403
         r_mod = client.get("/admin/moderation", headers=auth(tadmin))
         assert r_mod.status_code == 200, r_mod.text
@@ -240,7 +241,6 @@ def main() -> None:
         img = Image.open(io.BytesIO(r_img.content))
         assert img.size == (256, 256), img.size
 
-        # Re-upload cover and approve
         r_cov2 = client.post(
             "/me/profile/cover",
             headers=auth(ta),
@@ -256,14 +256,12 @@ def main() -> None:
         cimg = Image.open(io.BytesIO(r_cimg.content))
         assert cimg.size == (1200, 400), cimg.size
 
-        # Public profile is visible to everyone
         r_pub = client.get("/users/Alice_01/profile")
         assert r_pub.status_code == 200, r_pub.text
         pub = r_pub.json()
         assert pub["is_private"] is False and pub["profile_status"].startswith("Строю"), pub
         assert pub["avatar_url"] and pub["cover_url"], pub
 
-        # Private visibility hides details/media from anonymous and even friends
         r_priv = client.patch("/me/profile", headers=auth(ta), json={"profile_visibility": "private"})
         assert r_priv.status_code == 200 and r_priv.json()["profile_visibility"] == "private"
         anon = client.get("/users/Alice_01/profile").json()
@@ -275,7 +273,6 @@ def main() -> None:
         assert client.get(gif_path).status_code == 404
         assert client.get(gif_path, headers=auth(ta)).status_code == 200
 
-        # Friend request -> accept -> list
         r_fr = client.post(
             "/friends/request",
             headers=auth(ta),
@@ -294,12 +291,10 @@ def main() -> None:
         )
         assert r_acc.status_code == 200, r_acc.text
 
-        # Private profile still hidden from friends
         bob_view = client.get("/users/Alice_01/profile", headers=auth(tb)).json()
         assert bob_view["is_private"] is True and bob_view["is_friend"] is True, bob_view
         assert client.get("/users/Alice_01/cover", headers=auth(tb)).status_code == 404
 
-        # Friends visibility: visible to friends, hidden from strangers
         r_fr_vis = client.patch(
             "/me/profile", headers=auth(ta), json={"profile_visibility": "friends"}
         )
@@ -312,7 +307,6 @@ def main() -> None:
         assert carol_view["is_private"] is True and carol_view["is_friend"] is False, carol_view
         assert client.get("/users/Alice_01/cover", headers=auth(tc)).status_code == 404
 
-        # Friend request toggle restricts new requests
         r_no_req = client.patch(
             "/me/profile", headers=auth(ta), json={"allow_friend_requests": False}
         )
@@ -324,7 +318,6 @@ def main() -> None:
         carol_view = client.get("/users/Alice_01/profile", headers=auth(tc)).json()
         assert carol_view["can_send_friend_request"] is False, carol_view
 
-        # Change password: wrong current, weak new, success rotates token version
         r_pw_bad = client.post(
             "/auth/change-password",
             headers=auth(ta),
@@ -362,7 +355,6 @@ def main() -> None:
         ta = r_new_login.json()["access_token"]
         assert client.get("/me", headers=auth(ta)).status_code == 200
 
-        # WebSocket presence rejects private IP, accepts public host
         with client.websocket_connect(f"/ws/presence?token={tb}") as ws:
             ws.send_json(
                 {
@@ -395,19 +387,16 @@ def main() -> None:
             r_fl_a = client.get("/friends", headers=auth(ta))
             assert r_fl_a.json()["friends"][0]["presence"]["server_host"] == "play.hypixel.net"
 
-        # Old token rejected for WebSocket after password change
         try:
             with client.websocket_connect(f"/ws/presence?token={old_token}"):
                 raise AssertionError("old token websocket should be rejected")
         except Exception as exc:
             assert "old token websocket" not in str(exc)
 
-        # Delete friend
         fid = r_fl_a.json()["friends"][0]["id"]
         r_del = client.delete(f"/friends/{fid}", headers=auth(ta))
         assert r_del.status_code == 200, r_del.text
 
-        # Yggdrasil / authlib-injector service
         from cryptography.hazmat.primitives import hashes, serialization
         from cryptography.hazmat.primitives.asymmetric import padding
 
@@ -447,7 +436,6 @@ def main() -> None:
         )
         assert r_missing.status_code == 204, r_missing.status_code
 
-        # Join requires a valid access token of the selected profile
         assert client.post(
             "/sessionserver/session/minecraft/join",
             json={"accessToken": "0", "selectedProfile": alice_uuid, "serverId": "abc123"},

@@ -2,6 +2,7 @@ import base64
 import json
 import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 from fastapi import (
@@ -19,6 +20,7 @@ from fastapi import (
 )
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response as RawResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .config import settings
@@ -75,7 +77,12 @@ async def security_headers(request: Request, call_next):
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["X-Frame-Options"] = "DENY"
     resp.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    resp.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
+    resp.headers["Content-Security-Policy"] = (
+        "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; "
+        "script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; "
+        "connect-src 'self' https: wss:"
+    )
     if settings.cookie_secure:
         resp.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return resp
@@ -112,7 +119,6 @@ class ProfileUpdateBody(BaseModel):
 
 
 def _client_ip(request: Request) -> str:
-    # Use the right-most proxy hop, never the client-controlled left-most value.
     fwd = request.headers.get("x-forwarded-for")
     if fwd:
         parts = [p.strip() for p in fwd.split(",") if p.strip()]
@@ -233,7 +239,12 @@ def _relationship(uid: int, other_id: int) -> str:
     return "outgoing" if int(row["requester_id"]) == uid else "incoming"
 
 
-def _issue_session(response: Response, user: dict[str, Any], family_id: str | None = None) -> dict[str, Any]:
+def _issue_session(
+    request: Request,
+    response: Response,
+    user: dict[str, Any],
+    family_id: str | None = None,
+) -> dict[str, Any]:
     import uuid as _uuid
 
     now = int(time.time())
@@ -252,13 +263,15 @@ def _issue_session(response: Response, user: dict[str, Any], family_id: str | No
         int(user["id"]), user["uuid"], user["username"], int(user.get("token_version") or 0)
     )
     _set_refresh_cookie(response, raw_refresh)
-    return {
+    payload = {
         "access_token": access,
-        "refresh_token": raw_refresh,
         "token_type": "bearer",
         "expires_in": settings.access_token_ttl_sec,
         "user": _me_response(user),
     }
+    if not request.headers.get("origin") and not request.headers.get("sec-fetch-mode"):
+        payload["refresh_token"] = raw_refresh
+    return payload
 
 
 def current_user(authorization: str | None = Header(default=None)) -> dict[str, Any]:
@@ -357,7 +370,7 @@ def register(body: AuthBody, request: Request, response: Response) -> dict[str, 
     )
     user = db.query_one("SELECT * FROM users WHERE username_lower = %s", (u_lower,))
     assert user is not None
-    return _issue_session(response, user)
+    return _issue_session(request, response, user)
 
 
 @app.post("/auth/login")
@@ -375,7 +388,7 @@ def login(body: AuthBody, request: Request, response: Response) -> dict[str, Any
     if not user or not verify_password(body.password, user["password_hash"]):
         raise HTTPException(status_code=401, detail="Неверный логин или пароль")
 
-    return _issue_session(response, user)
+    return _issue_session(request, response, user)
 
 
 @app.post("/auth/refresh")
@@ -418,7 +431,7 @@ def refresh_token(
     if not user:
         raise HTTPException(status_code=401, detail="Пользователь не найден")
 
-    return _issue_session(response, user, family_id=row["family_id"])
+    return _issue_session(request, response, user, family_id=row["family_id"])
 
 
 @app.post("/auth/logout")
@@ -471,7 +484,7 @@ def change_password(
     )
     updated = db.query_one("SELECT * FROM users WHERE id = %s", (uid,))
     assert updated is not None
-    return _issue_session(response, updated)
+    return _issue_session(request, response, updated)
 
 
 @app.get("/me")
@@ -1130,11 +1143,12 @@ async def ws_presence(websocket: WebSocket, token: str = ""):
         await presence_hub.disconnect(user_id, websocket)
 
 
-# --- Yggdrasil / authlib-injector compatible API ---
 
 
 @app.get("/")
-def yggdrasil_root() -> dict[str, Any]:
+def yggdrasil_root(request: Request) -> Any:
+    if "text/html" in request.headers.get("accept", ""):
+        return FileResponse(Path(__file__).resolve().parents[2] / "website" / "index.html")
     return yggdrasil.metadata()
 
 
@@ -1214,3 +1228,10 @@ def yggdrasil_texture(uuid: str, kind: str, digest: str) -> RawResponse:
 @app.exception_handler(Exception)
 async def unhandled_exception(_req: Request, _exc: Exception):
     return JSONResponse(status_code=500, content={"detail": "Внутренняя ошибка сервера"})
+
+
+app.mount(
+    "/",
+    StaticFiles(directory=Path(__file__).resolve().parents[2] / "website", html=True),
+    name="website",
+)

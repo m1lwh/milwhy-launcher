@@ -3,9 +3,9 @@ services:
     name: milwhy-launcher-api
     runtime: python
     plan: free
-    rootDir: backend
-    buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    rootDir: .
+    buildCommand: pip install -r backend/requirements.txt
+    startCommand: PYTHONPATH=backend uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health
     envVars:
       - key: JWT_SECRET
@@ -13,13 +13,13 @@ services:
       - key: DATABASE_URL
         sync: false
       - key: CORS_ORIGINS
-        value: https://m1lwh.github.io
+        value: https://m1lwh.github.io,https://milwhy-launcher-api.onrender.com
       - key: PUBLIC_BASE_URL
         sync: false
       - key: COOKIE_SECURE
         value: "true"
       - key: COOKIE_SAMESITE
-        value: "none"
+        value: "lax"
       - key: S3_ENDPOINT_URL
         sync: false
       - key: S3_BUCKET

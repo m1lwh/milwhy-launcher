@@ -1,13 +1,10 @@
-//! Local Yggdrasil API for authlib-injector: gives Minecraft the skin and cape of
-//! the Milwhy account. Textures are cached on disk, so they also show up when the
-//! Milwhy backend is asleep or offline.
 use crate::core::milwhy_api::MILWHY_API_URL;
 use crate::core::storage::data_dir;
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use rsa::pkcs1v15::SigningKey;
 use rsa::pkcs8::{EncodePublicKey, LineEnding};
 use rsa::signature::{SignatureEncoding, Signer};
-use rsa::RsaPrivateKey;
+use rsa::PrivateKey;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha1::{Digest, Sha1};
@@ -19,7 +16,6 @@ use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::Duration;
 
-/// Answer of `GET /users/{uuid}/textures`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct UserTextures {
     uuid: String,
@@ -36,7 +32,6 @@ fn textures_dir() -> PathBuf {
     data_dir().join("milwhy_textures")
 }
 
-/// Account ids become file names, so only plain hex uuids are accepted.
 fn clean_uuid(uuid: &str) -> Option<String> {
     let id = uuid.replace('-', "").to_lowercase();
     (id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())).then_some(id)
@@ -50,7 +45,6 @@ pub fn is_cached(uuid: &str) -> bool {
     clean_uuid(uuid).is_some_and(|id| cached(&textures_dir(), &id).is_some())
 }
 
-/// Downloads the current skin and cape of a Milwhy account into the cache.
 pub fn sync_textures(uuid: &str, timeout: Duration) -> Result<(), String> {
     let id = clean_uuid(uuid).ok_or("Некорректный UUID аккаунта Milwhy")?;
     let dir = textures_dir();
@@ -64,7 +58,6 @@ pub fn sync_textures(uuid: &str, timeout: Duration) -> Result<(), String> {
     let fresh: UserTextures = get(&format!("{MILWHY_API_URL}/users/{id}/textures"))?
         .into_json()
         .map_err(|e| e.to_string())?;
-    // Texture URLs carry a version, so an equal answer means equal files.
     if cached(&dir, &id).as_ref() == Some(&fresh) {
         return Ok(());
     }
@@ -84,7 +77,6 @@ pub fn sync_textures(uuid: &str, timeout: Duration) -> Result<(), String> {
         image::load_from_memory(&png).map_err(|e| format!("{kind}: {e}"))?;
         fs::write(&file, png).map_err(|e| e.to_string())?;
     }
-    // Written last: a failed download above is retried on the next sync.
     let meta = serde_json::to_vec(&fresh).map_err(|e| e.to_string())?;
     fs::write(dir.join(format!("{id}.json")), meta).map_err(|e| e.to_string())
 }
@@ -96,7 +88,6 @@ struct SkinServer {
     public_key_pem: String,
 }
 
-/// Starts the server once per launcher run and returns its API root.
 #[allow(dead_code)]
 pub fn start() -> Result<String, String> {
     static URL: OnceLock<Result<String, String>> = OnceLock::new();
@@ -104,7 +95,8 @@ pub fn start() -> Result<String, String> {
 }
 
 fn start_in(dir: PathBuf) -> Result<String, String> {
-    let key = RsaPrivateKey::new(&mut rsa::rand_core::OsRng, 2048).map_err(|e| e.to_string())?;
+    let mut rng = getrandom::SysRng;
+    let key = PrivateKey::new(&mut rng, 2048).map_err(|e| e.to_string())?;
     let public_key_pem = key
         .to_public_key()
         .to_public_key_pem(LineEnding::LF)
@@ -147,7 +139,6 @@ impl SkinServer {
                 }
             }
         }
-        // Closing with unread data would reset the connection before the answer arrives.
         std::io::copy(&mut reader.take(body_len), &mut std::io::sink())?;
 
         let path = request.split_whitespace().nth(1).unwrap_or("/");
@@ -177,7 +168,6 @@ impl SkinServer {
                 None => ("204 No Content", JSON, Vec::new()),
             };
         }
-        // `/textures/{uuid}/{kind}/{sha1}`: the game caches textures by the last segment.
         if let Some(rest) = path.strip_prefix("/textures/") {
             let mut parts = rest.split('/');
             if let (Some(id), Some(kind @ ("skin" | "cape"))) =
@@ -266,7 +256,7 @@ mod tests {
         let prop = &profile["properties"][0];
         let value = prop["value"].as_str().unwrap();
         let key = rsa::pkcs1v15::VerifyingKey::<Sha1>::new(
-            rsa::RsaPublicKey::from_public_key_pem(meta["signaturePublickey"].as_str().unwrap())
+            rsa::PublicKey::from_public_key_pem(meta["signaturePublickey"].as_str().unwrap())
                 .unwrap(),
         );
         let sig = BASE64.decode(prop["signature"].as_str().unwrap()).unwrap();
@@ -278,7 +268,6 @@ mod tests {
         let cape = get(t["textures"]["CAPE"]["url"].as_str().unwrap()).into_string().unwrap();
         assert_eq!(cape, "cape-bytes");
 
-        // Unknown players and paths outside the cache get nothing.
         let other = format!("{url}/sessionserver/session/minecraft/profile/{}", "0".repeat(32));
         assert_eq!(get(&other).status(), 204);
         assert!(ureq::get(&format!("{url}/textures/..%2f..%2fx/skin/1")).call().is_err());

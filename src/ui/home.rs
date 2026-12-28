@@ -535,7 +535,6 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                                         }
                                     });
                                 let frect = frame_out.response.rect;
-                                // Accent highlight while a drag hovers this folder.
                                 if drag.as_ref().is_some_and(|d| d.active)
                                     && col
                                         .ctx()
@@ -692,7 +691,6 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                     ui.add_space(6.0);
                 }
 
-                // Floating drag ghost and drop handling.
                 let mut drop_action: Option<(String, DragTarget)> = None;
                 let pointer_pos = ui.input(|i| i.pointer.interact_pos());
                 if let Some(d) = drag.as_ref() {

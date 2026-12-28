@@ -159,7 +159,6 @@ pub struct MilwhyApp {
     pub total_ram_mb: u32,
     pub launcher_rss_mb: f32,
     last_rss_poll: Instant,
-    /// Memory use right after the last cleanup, `None` until it is measured again.
     rss_after_cleanup: Option<f32>,
     last_cleanup: Instant,
 
@@ -245,7 +244,6 @@ pub struct MilwhyApp {
     pub crash_reports: Vec<CrashReportItem>,
     pub mod_search: String,
     pub last_scanned_instance: String,
-    /// Site of `mr_results`: `Modrinth` or `CurseForge`.
     pub mr_source: ModsTab,
     pub mr_query: String,
     pub mr_project_type: String,
@@ -270,8 +268,6 @@ pub struct MilwhyApp {
     pub last_command_line: String,
     pub running_child: Option<Child>,
     pub running_version: Option<String>,
-    /// True once any build/version was launched in this launcher session.
-    /// Keeps fastfetch from reappearing after the game exits until restart.
     pub game_started_once: bool,
     pub session_start: Option<Instant>,
     pub discord_rpc: DiscordRpcHandle,
@@ -1536,7 +1532,6 @@ impl MilwhyApp {
         });
     }
 
-    /// Shows the login form again once the server no longer accepts the session.
     fn drop_expired_milwhy_session(&mut self, error: &str) {
         if error == milwhy_api::SESSION_EXPIRED {
             self.milwhy_access_token = None;
@@ -1875,7 +1870,6 @@ impl MilwhyApp {
 
             let acc = account.unwrap();
             if cfg.uses_milwhy_skins(&acc) {
-                // With a cached copy a sleeping backend must not delay the game.
                 let wait = if skin_server::is_cached(&acc.uuid) {
                     8
                 } else {
@@ -2308,7 +2302,6 @@ impl MilwhyApp {
                     self.push_log(format!("[ERR] {}", e));
                 }
                 BgEvent::ModrinthResults(source, _) if source != self.mr_source => {
-                    // The user switched sites while the search was running.
                     self.mr_busy = false;
                     self.run_modrinth_search();
                 }
@@ -2403,7 +2396,6 @@ impl MilwhyApp {
                                 OnLaunchAction::Minimize => {
                                     ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
                                 }
-                                // The game loads the skin and cape from the launcher.
                                 OnLaunchAction::Exit if needs_launcher => {
                                     ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
                                 }
@@ -3062,8 +3054,6 @@ impl eframe::App for MilwhyApp {
             self.launcher_rss_mb = launcher_rss_mb();
             match self.rss_after_cleanup {
                 None => self.rss_after_cleanup = Some(self.launcher_rss_mb),
-                // Windows moves every page out, so pages in use return for a while afterwards:
-                // the pause keeps that from starting the next cleanup.
                 Some(base)
                     if self.launcher_rss_mb > base + 4.0
                         && (!cfg!(windows)

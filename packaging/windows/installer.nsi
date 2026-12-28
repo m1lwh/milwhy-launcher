@@ -1,7 +1,9 @@
 !include "MUI2.nsh"
 
 !define APP_NAME "Milwhy Launcher"
-!define APP_VERSION "0.1.0"
+!ifndef APP_VERSION
+!define APP_VERSION "0.1.2"
+!endif
 !define APP_PUBLISHER "Milwhy"
 !define APP_EXE "milwhy-launcher.exe"
 !define APP_URL "https://m1lwh.github.io/milwhy-launcher/"

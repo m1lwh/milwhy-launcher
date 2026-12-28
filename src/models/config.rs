@@ -277,7 +277,6 @@ impl LauncherConfig {
         }
     }
 
-    /// Milwhy accounts get their skin and cape through the launcher's local skin server.
     pub fn uses_milwhy_skins(&self, account: &Account) -> bool {
         account.account_type == AccountType::Milwhy
             && !account.use_ely_skin

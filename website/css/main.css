@@ -303,7 +303,7 @@ button {
   flex-shrink: 0;
 }
 
-/* HERO */
+
 .hero {
   border-bottom: 1px solid var(--line);
   background-color: var(--bg);
@@ -409,7 +409,7 @@ button {
   display: block;
 }
 
-/* SECTIONS */
+
 .section {
   padding-block: 84px;
   border-bottom: 1px solid var(--line);
@@ -442,7 +442,7 @@ button {
   line-height: 1.62;
 }
 
-/* REAL SCREENSHOT GALLERY */
+
 .gallery-tabs {
   display: flex;
   flex-wrap: wrap;
@@ -563,7 +563,7 @@ button {
   background-color: var(--surface-2);
 }
 
-/* LIGHTBOX */
+
 .lightbox {
   position: fixed;
   inset: 0;
@@ -603,7 +603,7 @@ button {
   background-color: #000000;
 }
 
-/* DOWNLOAD SECTION */
+
 .download-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
@@ -650,7 +650,7 @@ button {
   border-color: var(--line);
 }
 
-/* COMMON PANES & CONTROLS */
+
 .split-2 {
   display: grid;
   grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
@@ -1014,7 +1014,7 @@ input[type="checkbox"] {
   border-bottom: none;
 }
 
-/* ACCOUNT & ADMIN */
+
 .notice-bar {
   margin-bottom: 22px;
   padding: 13px 16px;
@@ -1154,7 +1154,7 @@ input[type="checkbox"] {
   object-position: top;
 }
 
-/* FOOTER & DOCS */
+
 .footer {
   background-color: var(--bg);
   padding: 56px 0 36px;
@@ -1355,7 +1355,7 @@ input[type="checkbox"] {
   }
 }
 
-/* ACCOUNT FORMS, MEDIA & PROFILES */
+
 [hidden] {
   display: none !important;
 }
@@ -1528,7 +1528,7 @@ input[type="checkbox"] {
   gap: 18px;
 }
 
-/* ADMIN MODERATION */
+
 .kpi-strip-4 {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
@@ -1620,7 +1620,7 @@ input[type="checkbox"] {
   flex-wrap: wrap;
 }
 
-/* PUBLIC PROFILE */
+
 .profile-search {
   display: flex;
   gap: 10px;

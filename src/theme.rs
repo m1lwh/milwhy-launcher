@@ -179,8 +179,6 @@ impl Palette {
         }
     }
 
-    /// Builds the live palette: starts from the preset and applies optional
-    /// user customization (accent gradient, custom background, corner radius).
     pub fn from_config(cfg: &LauncherConfig, time: f64) -> Self {
         let mut p = Self::from_theme(cfg.theme);
         let ct = &cfg.custom_theme;

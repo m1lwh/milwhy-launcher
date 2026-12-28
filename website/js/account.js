@@ -63,8 +63,6 @@
   var walkBtn = $("sv-walk-btn");
   var pauseBtn = $("sv-pause-btn");
 
-  // Older builds stored the refresh token and profile cache in localStorage.
-  // Migration: remove both, refresh now lives in an HttpOnly cookie only.
   try {
     localStorage.removeItem(LEGACY_RT_KEY);
     localStorage.removeItem(LEGACY_USER_KEY);

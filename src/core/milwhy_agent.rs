@@ -1,7 +1,3 @@
-//! Embedded Java agent and resource pack for Milwhy accounts.
-//!
-//! The agent augments authlib session profiles with signed Milwhy textures in
-//! multiplayer and lone worlds, and prepends the Milwhy glyph to TAB names.
 use crate::core::storage::data_dir;
 use crate::models::profile::ProfileOverrides;
 use crate::models::version::{ModLoader, VersionJson};
@@ -49,7 +45,6 @@ fn parse_version(version: &str) -> Option<(u32, u32, u32)> {
     Some((major, minor, patch))
 }
 
-/// Returns (resource pack format, modern min/max format scheme).
 pub fn pack_format_for(version: &str) -> Option<(u32, bool)> {
     let (major, minor, patch) = parse_version(version)?;
     let format = match major {
@@ -109,7 +104,6 @@ pub fn pack_format_for(version: &str) -> Option<(u32, bool)> {
     Some(format)
 }
 
-/// Custom bitmap fonts exist since 1.16.
 pub fn supports_icon_pack(version: &str) -> bool {
     match parse_version(version) {
         Some((1, minor, _)) => minor >= 16,
@@ -118,7 +112,6 @@ pub fn supports_icon_pack(version: &str) -> bool {
     }
 }
 
-/// Installs the tiny icon resource pack and enables it in options.txt.
 pub fn install_icon_pack(instance_dir: &Path, version: &str) -> Result<(), String> {
     let (pack_format, modern) = pack_format_for(version)
         .ok_or_else(|| format!("Неизвестный формат ресурспака для версии {version}"))?;
@@ -209,8 +202,6 @@ fn sanitize_version(version: &str) -> String {
         .collect()
 }
 
-/// Downloads and caches the Mojang client mappings needed for obfuscated
-/// Minecraft versions. Returns None when the mapping URL is unavailable.
 pub fn ensure_mappings(version_id: &str, url: &str) -> Result<PathBuf, String> {
     let path = data_dir()
         .join("milwhy_mappings")
@@ -253,10 +244,8 @@ pub struct MilwhyPlan {
     pub loader: ModLoader,
     pub base_version: String,
     pub icon_version: Option<String>,
-    /// (mapping version id, Mojang mappings URL)
     pub mappings: Option<(String, String)>,
     pub mode: MappingMode,
-    /// Minecraft version whose Forge/NeoForge mcp_config archive is needed.
     pub platform_version: Option<String>,
     pub tab_enabled: bool,
 }
@@ -448,7 +437,6 @@ fn valid_platform_archive(bytes: &[u8]) -> bool {
             .any(|w| w == b"joined.tsrg")
 }
 
-/// Downloads and caches Forge/NeoForge MCPConfig (config/joined.tsrg).
 pub fn ensure_platform_mappings(mc_version: &str) -> Result<PathBuf, String> {
     let version = mc_version.trim();
     if version.is_empty() {
@@ -503,7 +491,6 @@ mod tests {
             "{text}"
         );
         assert_eq!(text.matches("file/milwhy_icon").count(), 1);
-        // Missing options.txt still gets a valid one-line file.
         fs::remove_file(&opts).unwrap();
         enable_pack_in_options(&opts).unwrap();
         assert_eq!(
