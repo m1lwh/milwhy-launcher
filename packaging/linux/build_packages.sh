@@ -52,7 +52,7 @@ Description: Lightweight native Rust Minecraft launcher
  Ely.by / Microsoft / Milwhy accounts, friends and Discord RPC.
 EOF
 
-dpkg-deb --build --root-owner-group "$DEB_ROOT" "$DIST_DIR/milwhy-launcher_${VERSION}_amd64.deb"
+dpkg-deb --build --root-owner-group -Zxz "$DEB_ROOT" "$DIST_DIR/milwhy-launcher_${VERSION}_amd64.deb"
 
 TAR_ROOT="$DIST_DIR/tar-build/milwhy-launcher-${VERSION}"
 mkdir -p "$TAR_ROOT"
