@@ -64,11 +64,17 @@
     }
   }
 
+  function esc(v) {
+    return String(v == null ? "" : v).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
   function renderStats(stats) {
     statsEl.innerHTML =
-      '<div class="kpi-cell"><div class="fact-num">' + stats.total_users + '</div><div class="fact-label">Пользователей</div></div>' +
-      '<div class="kpi-cell"><div class="fact-num">' + stats.custom_skins_count + '</div><div class="fact-label">Свой скин</div></div>' +
-      '<div class="kpi-cell"><div class="fact-num">' + stats.friendships_count + '</div><div class="fact-label">Пар друзей</div></div>';
+      '<div class="kpi-cell"><div class="fact-num">' + esc(stats.total_users) + '</div><div class="fact-label">Пользователей</div></div>' +
+      '<div class="kpi-cell"><div class="fact-num">' + esc(stats.custom_skins_count) + '</div><div class="fact-label">Свой скин</div></div>' +
+      '<div class="kpi-cell"><div class="fact-num">' + esc(stats.friendships_count) + '</div><div class="fact-label">Пар друзей</div></div>';
   }
 
   function renderTable() {
@@ -82,18 +88,18 @@
     }
     tbodyEl.innerHTML = rows
       .map(function (u) {
-        var skinSrc = u.skin_url || "assets/steve.png";
+        var skinSrc = esc(u.skin_url || "assets/steve.png");
         var admTag = u.is_admin ? ' <span class="dm-tag dm-tag-van">ADMIN</span>' : "";
         var delBtn = u.is_admin
           ? ""
-          : '<button type="button" class="btn btn-sm btn-danger" data-del-user="' + u.id + '" data-del-name="' + u.username + '">Удалить</button>';
+          : '<button type="button" class="btn btn-sm btn-danger" data-del-user="' + esc(u.id) + '" data-del-name="' + esc(u.username) + '">Удалить</button>';
         return (
           "<tr>" +
           '<td><img class="skin-thumb" src="' + skinSrc + '" alt="" width="32" height="32"></td>' +
-          '<td><strong>' + u.username + "</strong>" + admTag + "</td>" +
-          '<td class="mono" style="font-size:0.74rem;color:var(--ink-muted);">' + u.uuid + "</td>" +
-          '<td class="mono">' + u.skin_model + (u.has_custom_skin ? "" : " (Steve)") + "</td>" +
-          '<td class="mono" style="font-size:0.8rem;">' + fmtDate(u.created_at) + "</td>" +
+          '<td><strong>' + esc(u.username) + "</strong>" + admTag + "</td>" +
+          '<td class="mono" style="font-size:0.74rem;color:var(--ink-muted);">' + esc(u.uuid) + "</td>" +
+          '<td class="mono">' + esc(u.skin_model) + (u.has_custom_skin ? "" : " (Steve)") + "</td>" +
+          '<td class="mono" style="font-size:0.8rem;">' + esc(fmtDate(u.created_at)) + "</td>" +
           "<td>" + delBtn + "</td>" +
           "</tr>"
         );
