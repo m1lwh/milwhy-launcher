@@ -60,19 +60,19 @@
     var plat = (navigator.platform || "").toLowerCase();
     var target = {
       url: "https://github.com/m1lwh/milwhy-launcher/releases/latest",
-      label: "Скачать 0.1.0",
-      meta: "GitHub Releases · v0.1.0"
+      label: "Скачать 0.1.2",
+      meta: "GitHub Releases · v0.1.2"
     };
 
     if (ua.indexOf("win") !== -1 || plat.indexOf("win") !== -1) {
       target = {
-        url: base + "MilwhyLauncher-Setup-0.1.0-x64.exe",
+        url: base + "MilwhyLauncher-Setup-x64.exe",
         label: "Скачать для Windows (.exe)",
         meta: "Windows x64 · Установщик .exe"
       };
     } else if (ua.indexOf("mac") !== -1 || plat.indexOf("mac") !== -1) {
       target = {
-        url: base + "MilwhyLauncher-0.1.0-macOS.dmg",
+        url: base + "MilwhyLauncher-macOS-universal.dmg",
         label: "Скачать для macOS (.dmg)",
         meta: "macOS · Образ .dmg"
       };
@@ -85,13 +85,13 @@
       ua.indexOf("kali") !== -1
     ) {
       target = {
-        url: base + "milwhy-launcher_0.1.0_amd64.deb",
+        url: base + "milwhy-launcher_amd64.deb",
         label: "Скачать для Debian (.deb)",
         meta: "Debian / Ubuntu x86_64 · .deb"
       };
     } else if (ua.indexOf("linux") !== -1 || ua.indexOf("x11") !== -1) {
       target = {
-        url: base + "milwhy-launcher-0.1.0-linux-x86_64.tar.gz",
+        url: base + "milwhy-launcher-linux-x86_64.tar.gz",
         label: "Скачать для Linux (.tar.gz)",
         meta: "Linux x86_64 · .tar.gz + install.sh"
       };
