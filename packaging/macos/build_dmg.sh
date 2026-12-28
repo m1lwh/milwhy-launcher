@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VERSION="${1:-0.1.0}"
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+VERSION="${1:-$(sed -n 's/^version = "\([^"]*\)"/\1/p' "$ROOT_DIR/Cargo.toml" | head -n 1)}"
 BIN_PATH="$ROOT_DIR/target/release/milwhy-launcher"
 DIST_DIR="$ROOT_DIR/dist"
 APP_DIR="$DIST_DIR/Milwhy Launcher.app"

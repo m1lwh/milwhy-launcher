@@ -27,7 +27,6 @@ def build_steve_png() -> bytes:
     img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
 
-    # Head base
     _fill(d, 8, 0, 8, 8, HAIR)
     _fill(d, 16, 0, 8, 8, SKIN)
     _fill(d, 0, 8, 8, 8, SKIN)
@@ -37,7 +36,6 @@ def build_steve_png() -> bytes:
     _fill(d, 24, 8, 8, 8, HAIR)
     _fill(d, 24, 14, 8, 2, HAIR_DARK)
 
-    # Head front (face)
     _fill(d, 8, 8, 8, 8, SKIN)
     _fill(d, 8, 8, 8, 2, HAIR)
     d.point((8, 10), fill=HAIR)
@@ -51,7 +49,6 @@ def build_steve_png() -> bytes:
     d.point((10, 15), fill=HAIR_DARK)
     d.point((13, 15), fill=HAIR_DARK)
 
-    # Torso
     _fill(d, 20, 16, 8, 4, SHIRT_DARK)
     _fill(d, 28, 16, 8, 4, PANTS_DARK)
     _fill(d, 16, 20, 24, 12, SHIRT)
@@ -62,28 +59,24 @@ def build_steve_png() -> bytes:
     _fill(d, 28, 20, 12, 12, SHIRT_DARK)
     _fill(d, 32, 20, 8, 12, SHIRT_LIGHT)
 
-    # Right leg (4..16, 16..32)
     _fill(d, 4, 16, 4, 4, PANTS)
     _fill(d, 8, 16, 4, 4, SHOES)
     _fill(d, 0, 20, 16, 12, PANTS)
     _fill(d, 8, 20, 8, 12, PANTS_DARK)
     _fill(d, 0, 30, 16, 2, SHOES)
 
-    # Left leg (16..32, 48..64)
     _fill(d, 20, 48, 4, 4, PANTS)
     _fill(d, 24, 48, 4, 4, SHOES)
     _fill(d, 16, 52, 16, 12, PANTS)
     _fill(d, 24, 52, 8, 12, PANTS_DARK)
     _fill(d, 16, 62, 16, 2, SHOES)
 
-    # Right arm (40..56, 16..32)
     _fill(d, 44, 16, 4, 4, SHIRT)
     _fill(d, 48, 16, 4, 4, SKIN_DARK)
     _fill(d, 40, 20, 16, 4, SHIRT)
     _fill(d, 40, 24, 16, 8, SKIN)
     _fill(d, 48, 24, 8, 8, SKIN_DARK)
 
-    # Left arm (32..48, 48..64)
     _fill(d, 36, 48, 4, 4, SHIRT)
     _fill(d, 40, 48, 4, 4, SKIN_DARK)
     _fill(d, 32, 52, 16, 4, SHIRT)

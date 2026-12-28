@@ -136,8 +136,6 @@ pub fn authenticate_ely_browser(
     while Instant::now() < deadline {
         match listener.accept() {
             Ok((mut stream, _)) => {
-                // On Windows and macOS the connection inherits the listener's non-blocking mode,
-                // so the browser's request would be read before it arrives and get lost.
                 let _ = stream.set_nonblocking(false);
                 let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
                 let mut buf = [0u8; 4096];
@@ -252,7 +250,6 @@ pub fn open_browser_url(url: &str) {
     }
     #[cfg(target_os = "windows")]
     {
-        // Not `cmd /C start`: cmd treats `&` as a command separator and cuts the address there.
         let _ = webbrowser::open(url);
     }
 }

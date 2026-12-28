@@ -256,9 +256,6 @@ pub fn resolve_version_json(
     }
     let root = chain.pop().unwrap();
     let mut child = chain.remove(0);
-    // Flatten multi-level inheritance (alias -> loader -> vanilla) into the
-    // child profile plus the root vanilla profile, so classpath, assets and
-    // launch arguments include every level.
     for mid in chain {
         merge_parent_layer(&mut child, &mid);
     }

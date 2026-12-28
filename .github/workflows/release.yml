@@ -7,36 +7,92 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-linux:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Install Linux deps
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+      - name: Resolve version
+        id: version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
+          fi
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]]
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - name: Install Linux dependencies and Zig
         run: |
           sudo apt-get update
-          sudo apt-get install -y pkg-config libx11-dev libxcb1-dev libxcursor-dev libxrandr-dev libxi-dev libxkbcommon-dev libgl1-mesa-dev libgtk-3-dev libfontconfig1-dev
-      - name: Build release
-        run: cargo build --release
-      - name: Package .deb and .tar.gz
+          sudo apt-get install -y pkg-config libx11-dev libxcb1-dev libxcursor-dev libxrandr-dev libxi-dev libxkbcommon-dev libgl1-mesa-dev libgtk-3-dev libfontconfig1-dev python3-pip
+          python3 -m pip install --break-system-packages ziglang
+          sudo ln -s "$(command -v python-zig)" /usr/local/bin/zig
+          cargo install --locked cargo-zigbuild
+      - name: Test
+        run: cargo test --locked
+      - name: Build glibc 2.17 compatible binary
+        run: |
+          cargo zigbuild --release --locked --target x86_64-unknown-linux-gnu.2.17
+          mkdir -p target/release
+          cp target/x86_64-unknown-linux-gnu.2.17/release/milwhy-launcher target/release/milwhy-launcher
+      - name: Package Linux assets
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           chmod +x packaging/linux/build_packages.sh
-          ./packaging/linux/build_packages.sh 0.1.0
-      - uses: actions/upload-artifact@v4
+          ./packaging/linux/build_packages.sh "$VERSION"
+          cp "dist/milwhy-launcher_${VERSION}_amd64.deb" dist/milwhy-launcher_amd64.deb
+          cp "dist/milwhy-launcher-${VERSION}-linux-x86_64.tar.gz" dist/milwhy-launcher-linux-x86_64.tar.gz
+          cp target/release/milwhy-launcher dist/milwhy-launcher-linux-x86_64
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: linux-packages
+          name: linux-assets
           path: dist/*
 
-  build-windows:
-    runs-on: windows-latest
+  test-linux-compat:
+    needs: build-linux
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [debian:11, debian:12, debian:13, ubuntu:18.04, ubuntu:20.04, ubuntu:22.04, ubuntu:24.04]
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: linux-assets
+          path: artifacts
+      - name: Test package runtime in distribution image
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          docker run --rm -e IMAGE="$IMAGE" -v "$PWD/artifacts:/artifacts:ro" "$IMAGE" sh -c 'case "$IMAGE" in debian:11) sed -i "s/deb.debian.org/archive.debian.org/g; /security.debian.org/d" /etc/apt/sources.list; apt-get -o Acquire::Check-Valid-Until=false update;; ubuntu:18.04|ubuntu:20.04) sed -i "s/archive.ubuntu.com/old-releases.ubuntu.com/g; s/security.ubuntu.com/old-releases.ubuntu.com/g" /etc/apt/sources.list; apt-get -o Acquire::Check-Valid-Until=false update;; *) apt-get update;; esac && DEBIAN_FRONTEND=noninteractive apt-get install -y /artifacts/milwhy-launcher_amd64.deb && /usr/bin/milwhy-launcher --version'
+
+  build-windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+      - name: Resolve version
+        id: version
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq "tag") {
+            $version = $env:GITHUB_REF_NAME.TrimStart("v")
+          } else {
+            $line = Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"' | Select-Object -First 1
+            $version = $line.Matches[0].Groups[1].Value
+          }
+          if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$') { throw 'Invalid release version' }
+          "version=$version" >> $env:GITHUB_OUTPUT
+      - name: Test
+        run: cargo test --locked
       - name: Build release
-        run: cargo build --release
+        run: cargo build --release --locked
       - name: Generate Windows icon
         shell: python
         run: |
@@ -45,45 +101,114 @@ jobs:
           from PIL import Image
           im = Image.open("assets/ico.png").convert("RGBA")
           im.save("assets/ico.ico", format="ICO", sizes=[(16,16),(32,32),(48,48),(64,64),(128,128),(256,256)])
-      - name: Install NSIS
-        run: choco install nsis -y
-      - name: Build Windows installer (.exe)
+      - name: Build Windows installer
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          & "C:\Program Files (x86)\NSIS\makensis.exe" packaging\windows\installer.nsi
-      - uses: actions/upload-artifact@v4
+          & "C:\Program Files (x86)\NSIS\makensis.exe" "/DAPP_VERSION=$env:VERSION" packaging\windows\installer.nsi
+          Copy-Item "dist\MilwhyLauncher-Setup-$env:VERSION-x64.exe" "dist\MilwhyLauncher-Setup-x64.exe"
+          Copy-Item "target\release\milwhy-launcher.exe" "dist\milwhy-launcher-windows-x86_64.exe"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: windows-installer
-          path: dist/*.exe
+          name: windows-assets
+          path: dist/*
 
   build-macos:
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Build release
-        run: cargo build --release
-      - name: Package .dmg
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1
+      - name: Resolve version
+        id: version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
+          fi
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]]
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - name: Test
+        run: cargo test --locked
+      - name: Build universal macOS binary
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          cargo build --release --locked --target aarch64-apple-darwin
+          cargo build --release --locked --target x86_64-apple-darwin
+          mkdir -p target/release dist
+          lipo -create target/aarch64-apple-darwin/release/milwhy-launcher target/x86_64-apple-darwin/release/milwhy-launcher -output target/release/milwhy-launcher
+          cp target/release/milwhy-launcher dist/milwhy-launcher-macos-universal
+      - name: Package macOS installer
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           chmod +x packaging/macos/build_dmg.sh
-          ./packaging/macos/build_dmg.sh 0.1.0
-      - uses: actions/upload-artifact@v4
+          ./packaging/macos/build_dmg.sh "$VERSION"
+          cp "dist/MilwhyLauncher-${VERSION}-macOS.dmg" dist/MilwhyLauncher-macOS-universal.dmg
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: macos-dmg
-          path: dist/*.dmg
+          name: macos-assets
+          path: dist/*
 
   publish-release:
-    needs: [build-linux, build-windows, build-macos]
-    runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    needs: [build-linux, test-linux-compat, build-windows, build-macos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           path: artifacts
           merge-multiple: true
-      - uses: softprops/action-gh-release@v2
+      - name: Resolve version
+        id: version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
+          fi
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]]
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - name: Create updater manifest and checksums
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+
+          root = Path("artifacts")
+          names = {
+              "linux-x86_64": "milwhy-launcher-linux-x86_64",
+              "windows-x86_64": "milwhy-launcher-windows-x86_64.exe",
+              "macos-universal": "milwhy-launcher-macos-universal",
+          }
+          manifest = {"version": os.environ["VERSION"], "assets": {}}
+          for platform, name in names.items():
+              data = (root / name).read_bytes()
+              manifest["assets"][platform] = {
+                  "name": name,
+                  "sha256": hashlib.sha256(data).hexdigest(),
+              }
+          (root / "latest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+          files = sorted(p for p in root.iterdir() if p.is_file() and p.name != "SHA256SUMS.txt")
+          lines = []
+          for path in files:
+              lines.append(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}")
+          (root / "SHA256SUMS.txt").write_text("\n".join(lines) + "\n")
+          PY
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
         with:
-          tag_name: v0.1.0
-          name: Milwhy Launcher 0.1.0 (Beta)
+          tag_name: v${{ steps.version.outputs.version }}
+          name: Milwhy Launcher ${{ steps.version.outputs.version }} (Beta)
           files: artifacts/*
+          fail_on_unmatched_files: true
           generate_release_notes: true

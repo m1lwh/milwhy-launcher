@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VERSION="${1:-0.1.0}"
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+VERSION="${1:-$(sed -n 's/^version = "\([^"]*\)"/\1/p' "$ROOT_DIR/Cargo.toml" | head -n 1)}"
 BIN_PATH="$ROOT_DIR/target/release/milwhy-launcher"
 ICON_PATH="$ROOT_DIR/assets/ico.png"
 DIST_DIR="$ROOT_DIR/dist"
@@ -45,7 +45,7 @@ Section: games
 Priority: optional
 Architecture: amd64
 Installed-Size: ${INSTALLED_SIZE}
-Depends: libc6, libgl1, libx11-6, libxcb1, libxcursor1, libxrandr2, libxi6, libxkbcommon0, libfontconfig1, libgtk-3-0 | zenity
+Depends: libc6, libgl1, libx11-6, libxcb1, libxcursor1, libxrandr2, libxi6, libxkbcommon0, libfontconfig1, libgtk-3-0 | libgtk-3-0t64
 Maintainer: Milwhy <m1lwh@users.noreply.github.com>
 Description: Lightweight native Rust Minecraft launcher
  Fast, low-RAM Minecraft launcher with builds, Modrinth integration,

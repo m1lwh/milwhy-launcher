@@ -3,10 +3,8 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
 
-/// Other launchers (e.g. TLauncher) save whole numbers as `25.0`; some tools quote them.
 fn whole_number<T: TryFrom<u64>, E: Error>(value: &Value) -> Result<T, E> {
     let from_f64 = |f: f64| {
-        // `u64::MAX as f64` rounds up to 2^64, hence the strict `<`.
         (f.is_finite() && f.fract() == 0.0 && f >= 0.0 && f < u64::MAX as f64).then_some(f as u64)
     };
     let int = match value {
@@ -327,7 +325,6 @@ mod tests {
         assert!(size(r#", "size": 18446744073709551616.0"#).is_err());
     }
 
-    /// TLauncher rewrites every number in a profile as a float.
     #[test]
     fn tlauncher_profile_parses_and_saves_integers() {
         let v: VersionJson = serde_json::from_str(

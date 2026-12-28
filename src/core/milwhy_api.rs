@@ -109,7 +109,6 @@ pub fn user_to_account(user: &ApiUser) -> Account {
     )
 }
 
-/// Shown when the server rejected the saved session: only a new login helps.
 pub const SESSION_EXPIRED: &str = "Сессия Milwhy истекла, войдите снова";
 
 #[derive(Default)]
@@ -118,8 +117,6 @@ struct Session {
     refresh: Option<String>,
 }
 
-/// Current tokens. The server revokes the whole session when a refresh token is
-/// used twice, so every refresh goes through this lock.
 static SESSION: Mutex<Session> = Mutex::new(Session {
     access: String::new(),
     refresh: None,
@@ -133,7 +130,6 @@ fn store_session(s: &mut Session, auth: &AuthResponse) {
     s.access = auth.access_token.clone();
     s.refresh = Some(auth.refresh_token.clone());
     if save_refresh_token(&auth.refresh_token).is_err() {
-        // A stale token left on disk would end the session when used again.
         delete_refresh_token();
     }
 }
@@ -142,8 +138,6 @@ fn refresh_locked(api_url: &str, s: &mut Session) -> Result<AuthResponse, Refres
     let Some(token) = load_refresh_token().or_else(|| s.refresh.clone()) else {
         return Err(RefreshError::Unauthorized);
     };
-    // Wake a sleeping backend first: a refresh that times out may still be processed,
-    // and repeating it with the old token would end the session.
     ureq::get(&format!("{}/health", clean_base(api_url)))
         .timeout(Duration::from_secs(90))
         .set("User-Agent", "MilwhyLauncher/0.1")
@@ -164,12 +158,10 @@ fn refresh_locked(api_url: &str, s: &mut Session) -> Result<AuthResponse, Refres
     }
 }
 
-/// Continues the saved session (launcher start).
 pub fn restore_session(api_url: &str) -> Result<AuthResponse, RefreshError> {
     refresh_locked(api_url, &mut session())
 }
 
-/// Ends the session here and on the server.
 pub fn end_session(api_url: &str) {
     let mut s = session();
     if let Some(rt) = load_refresh_token().or_else(|| s.refresh.take()) {
@@ -179,8 +171,6 @@ pub fn end_session(api_url: &str) {
     delete_refresh_token();
 }
 
-/// Runs a request with the access token. The token lives 20 minutes, so on 401 it is
-/// renewed and the request is repeated once.
 fn authorized<T>(
     api_url: &str,
     call: impl Fn(&str) -> Result<T, ureq::Error>,
@@ -192,7 +182,6 @@ fn authorized<T>(
     }
     let fresh = {
         let mut s = session();
-        // Another request may have renewed the token while this one waited.
         if s.access == used {
             refresh_locked(api_url, &mut s).map_err(|e| match e {
                 RefreshError::Unauthorized => SESSION_EXPIRED.to_string(),
@@ -346,8 +335,6 @@ pub fn delete_friend(api_url: &str, friend_id: i64) -> Result<(), String> {
     Ok(())
 }
 
-/// Downloads a profile image with the current Milwhy access token. The avatar
-/// endpoint can require authentication when the owner has a private profile.
 pub fn fetch_profile_image(api_url: &str, image_url: &str) -> Result<Vec<u8>, String> {
     let base = clean_base(api_url);
     let path = image_url
@@ -552,9 +539,6 @@ pub fn delete_refresh_token() {
 mod tests {
     use super::*;
 
-    /// Needs a local backend and a throwaway config dir, because it writes the session file:
-    /// ACCESS_TOKEN_TTL_SEC=1 uvicorn app.main:app --port 8765
-    /// XDG_CONFIG_HOME=/tmp/x MILWHY_TEST_API=http://127.0.0.1:8765 cargo test -- --ignored expired
     #[test]
     #[ignore]
     fn expired_access_token_is_renewed_once_for_parallel_requests() {
@@ -576,7 +560,6 @@ mod tests {
                 }
             });
         }
-        // The next launcher start continues the same session.
         assert!(restore_session(&api).is_ok());
         end_session(&api);
         assert_eq!(fetch_friends(&api).unwrap_err(), SESSION_EXPIRED);

@@ -58,7 +58,6 @@ impl SystemInfo {
 
 static SLOT: OnceLock<Arc<Mutex<Option<SystemInfo>>>> = OnceLock::new();
 
-/// Returns a shared slot that is filled in the background on first access.
 pub fn shared() -> Arc<Mutex<Option<SystemInfo>>> {
     SLOT.get_or_init(|| {
         let slot = Arc::new(Mutex::new(None));
@@ -1322,7 +1321,6 @@ fn detect_native() -> SystemInfo {
     }
 }
 
-/// Finds a string value in `reg query` output: `    Name    REG_SZ    Data`.
 #[cfg(any(target_os = "windows", test))]
 fn reg_value<'a>(text: &'a str, name: &str) -> Option<&'a str> {
     text.lines().find_map(|line| {
@@ -1338,18 +1336,15 @@ fn windows_name(reg: &str) -> Option<String> {
     let build: u32 = reg_value(reg, "CurrentBuild")
         .and_then(|b| b.parse().ok())
         .unwrap_or(0);
-    // Windows 11 still reports itself as "Windows 10" in ProductName.
     if build >= 22000 {
         name = name.replace("Windows 10", "Windows 11");
     }
-    // "23H2" on Windows 10/11, "Service Pack 1" on Windows 7.
     if let Some(v) = reg_value(reg, "DisplayVersion").or_else(|| reg_value(reg, "CSDVersion")) {
         name = format!("{} {}", name, v);
     }
     Some(name)
 }
 
-/// Parses `sw_vers` output, which has the same shape on every macOS / Mac OS X.
 #[cfg(any(target_os = "macos", test))]
 fn macos_name(text: &str) -> Option<String> {
     let field = |name: &str| {

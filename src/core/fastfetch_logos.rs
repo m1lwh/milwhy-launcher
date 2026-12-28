@@ -1,5 +1,3 @@
-// ASCII logos embedded from FastFetch built-in logos (offline fallback).
-// Generated automatically; edit with care.
 
 pub fn embedded_logo(key: &str) -> Option<&'static str> {
     Some(match key {

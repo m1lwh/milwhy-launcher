@@ -163,7 +163,6 @@ def validate_and_sanitize_profile_image(data: bytes, kind: str = "avatar") -> tu
             img.load()
             img = ImageOps.exif_transpose(img)
             if kind == "cover":
-                # Cover: 3:1 banner, 1200x400 JPEG.
                 target_w, target_h = 1200, 400
                 rgb = img.convert("RGB")
                 w, h = rgb.size
@@ -181,7 +180,6 @@ def validate_and_sanitize_profile_image(data: bytes, kind: str = "avatar") -> tu
                 out = io.BytesIO()
                 rgb.save(out, format="JPEG", quality=86, optimize=True, progressive=True)
                 return out.getvalue(), "image/jpeg"
-            # Avatar: square 256x256 PNG.
             rgba = img.convert("RGBA")
             w, h = rgba.size
             side = min(w, h)

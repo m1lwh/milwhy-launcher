@@ -1,10 +1,6 @@
-//! Keeps the launcher's resident memory low.
 
-/// Call before any thread starts: glibc otherwise keeps a separate heap per thread
-/// and holds on to large freed buffers.
 pub fn limit_heap_growth() {
     #[cfg(all(target_os = "linux", target_env = "gnu", target_pointer_width = "64"))]
-    // SAFETY: mallopt only changes allocator settings.
     unsafe {
         libc::mallopt(libc::M_ARENA_MAX, 2);
         libc::mallopt(libc::M_MMAP_THRESHOLD, 128 * 1024);
@@ -12,19 +8,13 @@ pub fn limit_heap_growth() {
     }
 }
 
-/// Gives freed heap and library pages that were only needed once (mostly the start-up of
-/// the graphics driver) back to the system. Pages still in use are mapped again on demand.
 pub fn release_unused() {
     #[cfg(all(target_os = "linux", target_env = "gnu", target_pointer_width = "64"))]
-    // SAFETY: malloc_trim only returns free heap pages; `release_segments` matches the
-    // callback contract, and the loader lock held here keeps libraries from changing.
     unsafe {
         libc::malloc_trim(0);
         libc::dl_iterate_phdr(Some(release_segments), std::ptr::null_mut());
     }
     #[cfg(target_os = "windows")]
-    // SAFETY: the pseudo handle is always valid; MAX, MAX is the documented way to empty
-    // the working set. Pages still in use come back on the next access.
     unsafe {
         use windows_sys::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
         SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
@@ -34,12 +24,10 @@ pub fn release_unused() {
         extern "C" {
             fn malloc_zone_pressure_relief(zone: *mut libc::c_void, goal: usize) -> usize;
         }
-        // SAFETY: a null zone and goal 0 mean "all zones, as much as possible".
         unsafe { malloc_zone_pressure_relief(std::ptr::null_mut(), 0) };
     }
 }
 
-/// Drops the pages of every segment of a program or library that is never writable.
 #[cfg(all(target_os = "linux", target_env = "gnu", target_pointer_width = "64"))]
 unsafe extern "C" fn release_segments(
     info: *mut libc::dl_phdr_info,
@@ -48,7 +36,6 @@ unsafe extern "C" fn release_segments(
 ) -> libc::c_int {
     let info = &*info;
     let name = std::ffi::CStr::from_ptr(info.dlpi_name).to_bytes();
-    // The empty name is the launcher itself; "linux-vdso.so.1" is not a file.
     if !name.is_empty() && !name.starts_with(b"/") {
         return 0;
     }
@@ -58,11 +45,9 @@ unsafe extern "C" fn release_segments(
             continue;
         }
         let from = info.dlpi_addr as usize + ph.p_vaddr as usize;
-        // Whole pages only, so a neighbouring writable segment is never touched.
         let start = from.next_multiple_of(page);
         let end = (from + ph.p_filesz as usize) / page * page;
         if start < end {
-            // Unmodified file pages: the kernel reads them from the file again when needed.
             libc::madvise(start as *mut libc::c_void, end - start, libc::MADV_DONTNEED);
         }
     }

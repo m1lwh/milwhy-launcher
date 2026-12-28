@@ -117,14 +117,12 @@ pub fn install_latest_compatible(
     download_to_instance(&file.url, &file.filename, project_type, instance_dir)
 }
 
-/// Saves a mod, resource pack or shader into its folder of the build.
 pub fn download_to_instance(
     url: &str,
     filename: &str,
     project_type: &str,
     instance_dir: &Path,
 ) -> Result<String, String> {
-    // The name comes from the network: keep it inside the target folder.
     if filename.is_empty() || filename.starts_with('.') || filename.contains(['/', '\\', ':']) {
         return Err(format!("Недопустимое имя файла: {}", filename));
     }
@@ -205,7 +203,6 @@ pub fn urlencode(s: &str) -> String {
 mod tests {
     use super::*;
 
-    /// Modrinth serves most icons as WebP, CurseForge also has JPEG and GIF.
     #[test]
     fn icon_formats_of_both_sites_are_decoded() {
         use image::ImageFormat::{Gif, Jpeg, Png, WebP};
@@ -222,7 +219,6 @@ mod tests {
         }
     }
 
-    /// Network check: `cargo test -- --ignored`.
     #[test]
     #[ignore]
     fn live_popular_icons_load() {

@@ -3,8 +3,6 @@ use serde::Deserialize;
 use std::path::Path;
 use std::time::Duration;
 
-// shortcut: community proxy of the official API, which needs a personal key;
-// switch to https://api.curseforge.com/v1 + `x-api-key` once the project has one.
 const CURSEFORGE_API: &str = "https://api.curse.tools/v1";
 const MINECRAFT_GAME_ID: u32 = 432;
 
@@ -44,7 +42,6 @@ struct CfLogo {
 struct CfFile {
     file_name: String,
     file_date: String,
-    /// `null` when the author forbids downloads outside curseforge.com.
     download_url: Option<String>,
 }
 
@@ -62,7 +59,6 @@ impl From<CfMod> for ModrinthProject {
     }
 }
 
-/// `&gameVersion=..&modLoaderType=..` for the selected build.
 fn build_filter(project_type: &str, loader: Option<&str>, mc_version: Option<&str>) -> String {
     let mut out = String::new();
     if let Some(mv) = mc_version.filter(|s| !s.is_empty() && *s != "any") {
@@ -104,7 +100,6 @@ pub fn search_projects(
         "shader" => 6552,
         _ => 6,
     };
-    // sortField=2 is popularity.
     let mods: Vec<CfMod> = get(&format!(
         "/mods/search?gameId={}&classId={}&searchFilter={}&sortField=2&sortOrder=desc&pageSize={}{}",
         MINECRAFT_GAME_ID,
@@ -141,7 +136,6 @@ pub fn install_latest_compatible(
     download_to_instance(&url, &file.file_name, project_type, instance_dir)
 }
 
-/// The API answer comes through a proxy, so only the official CDN may serve jars.
 fn is_curseforge_cdn(url: &str) -> bool {
     url.strip_prefix("https://")
         .and_then(|r| r.split('/').next())
@@ -175,7 +169,6 @@ mod tests {
         }
     }
 
-    /// Network check: `cargo test -- --ignored curseforge`.
     #[test]
     #[ignore]
     fn live_search_and_install() {
