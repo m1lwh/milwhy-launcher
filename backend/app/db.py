@@ -15,6 +15,25 @@ except ImportError:
     dict_row = None
 
 
+_EXTRA_USER_COLUMNS = [
+    ("profile_status", "TEXT NOT NULL DEFAULT ''"),
+    ("profile_bio", "TEXT NOT NULL DEFAULT ''"),
+    ("profile_visibility", "TEXT NOT NULL DEFAULT 'public'"),
+    ("allow_friend_requests", "INTEGER NOT NULL DEFAULT 1"),
+    ("avatar_png", "BYTEA"),
+    ("avatar_pending_png", "BYTEA"),
+    ("avatar_status", "TEXT NOT NULL DEFAULT ''"),
+    ("avatar_version", "INTEGER NOT NULL DEFAULT 0"),
+    ("avatar_pending_at", "INTEGER"),
+    ("cover_png", "BYTEA"),
+    ("cover_pending_png", "BYTEA"),
+    ("cover_status", "TEXT NOT NULL DEFAULT ''"),
+    ("cover_version", "INTEGER NOT NULL DEFAULT 0"),
+    ("cover_pending_at", "INTEGER"),
+    ("token_version", "INTEGER NOT NULL DEFAULT 0"),
+]
+
+
 class Database:
     def __init__(self, url: str) -> None:
         self.url = url
@@ -97,6 +116,21 @@ class Database:
                 cape_png BYTEA,
                 ad_free INTEGER NOT NULL DEFAULT 0,
                 ad_free_at INTEGER,
+                profile_status TEXT NOT NULL DEFAULT '',
+                profile_bio TEXT NOT NULL DEFAULT '',
+                profile_visibility TEXT NOT NULL DEFAULT 'public',
+                allow_friend_requests INTEGER NOT NULL DEFAULT 1,
+                avatar_png BYTEA,
+                avatar_pending_png BYTEA,
+                avatar_status TEXT NOT NULL DEFAULT '',
+                avatar_version INTEGER NOT NULL DEFAULT 0,
+                avatar_pending_at INTEGER,
+                cover_png BYTEA,
+                cover_pending_png BYTEA,
+                cover_status TEXT NOT NULL DEFAULT '',
+                cover_version INTEGER NOT NULL DEFAULT 0,
+                cover_pending_at INTEGER,
+                token_version INTEGER NOT NULL DEFAULT 0,
                 created_at INTEGER NOT NULL
             )
             """.replace("BYTEA", "BYTEA" if self.is_postgres else "BLOB"),
@@ -155,6 +189,8 @@ class Database:
                 conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS cape_png BYTEA")
                 conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS ad_free INTEGER NOT NULL DEFAULT 0")
                 conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS ad_free_at INTEGER")
+                for col, ddl in _EXTRA_USER_COLUMNS:
+                    conn.execute(f"ALTER TABLE users ADD COLUMN IF NOT EXISTS {col} {ddl}")
             else:
                 cols = {r[1] for r in conn.execute("PRAGMA table_info(users)").fetchall()}
                 if "skin_png" not in cols:
@@ -165,6 +201,10 @@ class Database:
                     conn.execute("ALTER TABLE users ADD COLUMN ad_free INTEGER NOT NULL DEFAULT 0")
                 if "ad_free_at" not in cols:
                     conn.execute("ALTER TABLE users ADD COLUMN ad_free_at INTEGER")
+                for col, ddl in _EXTRA_USER_COLUMNS:
+                    if col not in cols:
+                        sqlite_ddl = ddl.replace("BYTEA", "BLOB")
+                        conn.execute(f"ALTER TABLE users ADD COLUMN {col} {sqlite_ddl}")
 
     def ping(self) -> bool:
         try:

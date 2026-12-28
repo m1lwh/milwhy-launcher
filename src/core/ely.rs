@@ -136,6 +136,9 @@ pub fn authenticate_ely_browser(
     while Instant::now() < deadline {
         match listener.accept() {
             Ok((mut stream, _)) => {
+                // On Windows and macOS the connection inherits the listener's non-blocking mode,
+                // so the browser's request would be read before it arrives and get lost.
+                let _ = stream.set_nonblocking(false);
                 let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
                 let mut buf = [0u8; 4096];
                 let n = stream.read(&mut buf).unwrap_or(0);
@@ -249,9 +252,8 @@ pub fn open_browser_url(url: &str) {
     }
     #[cfg(target_os = "windows")]
     {
-        let _ = std::process::Command::new("cmd")
-            .args(["/C", "start", "", url])
-            .spawn();
+        // Not `cmd /C start`: cmd treats `&` as a command separator and cuts the address there.
+        let _ = webbrowser::open(url);
     }
 }
 
@@ -434,20 +436,25 @@ pub fn authenticate_ely(login: &str, password: &str, totp_code: Option<&str>) ->
         }
         Err(ureq::Error::Status(code, r)) => {
             let body = r.into_string().unwrap_or_default();
-            if let Ok(err) = serde_json::from_str::<ElyErrorResp>(&body) {
-                if err.error_message.to_lowercase().contains("two factor")
-                    || err.error_message.to_lowercase().contains("2fa")
-                    || err.error_message.to_lowercase().contains("totp")
-                    || err.error_message.to_lowercase().contains("token")
-                {
-                    return Err("Требуется код 2FA! Введите 6-значный код в поле ниже.".to_string());
-                }
-                return Err(format!("Ely.by ({}): {} - {}", code, err.error, err.error_message));
-            }
-            Err(format!("Ely.by ошибка HTTP {}: {}", code, body))
+            Err(login_error_text(code, &body))
         }
         Err(e) => Err(format!("Ошибка сети Ely.by: {}", e)),
     }
+}
+
+fn login_error_text(code: u16, body: &str) -> String {
+    let Ok(err) = serde_json::from_str::<ElyErrorResp>(body) else {
+        return format!("Ely.by ошибка HTTP {}: {}", code, body);
+    };
+    let msg = err.error_message.to_lowercase();
+    if ["two factor", "2fa", "totp", "token"].iter().any(|s| msg.contains(s)) {
+        return "Требуется код 2FA! Введите 6-значный код в поле ниже.".to_string();
+    }
+    if msg.contains("invalid credentials") {
+        return "Неверный логин или пароль Ely.by. Проверьте их или нажмите «Войти через Ely.by»"
+            .to_string();
+    }
+    format!("Ely.by ({}): {} - {}", code, err.error, err.error_message)
 }
 
 pub fn refresh_ely_token(account: &Account) -> Result<Account, String> {
@@ -585,4 +592,21 @@ pub fn fetch_skin_head_rgba_with_fallback(
 
     let scaled = image::imageops::resize(&head, 64, 64, image::imageops::FilterType::Nearest);
     Ok((64, 64, scaled.into_raw()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn login_errors_are_explained() {
+        let text = |msg: &str| {
+            let body = format!(r#"{{"error":"ForbiddenOperationException","errorMessage":"{msg}"}}"#);
+            login_error_text(401, &body)
+        };
+        assert!(text("Invalid credentials. Invalid username or password.").starts_with("Неверный логин"));
+        assert!(text("Account protected with two factor auth.").contains("2FA"));
+        assert!(text("Something else").contains("Something else"));
+        assert!(login_error_text(502, "<html>").contains("502"));
+    }
 }

@@ -26,6 +26,54 @@ pub fn load_local_manifest_cache() -> Option<VersionManifest> {
     load_cached_manifest()
 }
 
+fn detect_loader_from_json(v: &serde_json::Value) -> ModLoader {
+    let main = v
+        .get("mainClass")
+        .and_then(|s| s.as_str())
+        .unwrap_or("")
+        .to_lowercase();
+    if main.contains("fabricmc") || main.contains("fabric") {
+        return ModLoader::Fabric;
+    }
+    if main.contains("quiltmc") || main.contains("quilt") {
+        return ModLoader::Quilt;
+    }
+    if main.contains("neoforged") || main.contains("neoforge") {
+        return ModLoader::NeoForge;
+    }
+    if main.contains("forge") {
+        return ModLoader::Forge;
+    }
+    if main.contains("optifine") {
+        return ModLoader::OptiFine;
+    }
+    if let Some(libs) = v.get("libraries").and_then(|l| l.as_array()) {
+        for lib in libs {
+            let name = lib
+                .get("name")
+                .and_then(|s| s.as_str())
+                .unwrap_or("")
+                .to_lowercase();
+            if name.starts_with("net.fabricmc:") || name.contains("fabric-loader") {
+                return ModLoader::Fabric;
+            }
+            if name.starts_with("org.quiltmc:") || name.contains("quilt-loader") {
+                return ModLoader::Quilt;
+            }
+            if name.starts_with("net.neoforged:") {
+                return ModLoader::NeoForge;
+            }
+            if name.starts_with("net.minecraftforge:") && !name.contains("installer") {
+                return ModLoader::Forge;
+            }
+            if name.starts_with("optifine:") {
+                return ModLoader::OptiFine;
+            }
+        }
+    }
+    ModLoader::Vanilla
+}
+
 pub fn scan_installed_versions(game_dir: &Path) -> Vec<VersionSummary> {
     let versions_dir = game_dir.join("versions");
     let Ok(entries) = fs::read_dir(&versions_dir) else {
@@ -42,7 +90,7 @@ pub fn scan_installed_versions(game_dir: &Path) -> Vec<VersionSummary> {
         if !json_path.is_file() {
             continue;
         }
-        let (kind_str, release_time) = fs::read(&json_path)
+        let (kind_str, release_time, json_loader) = fs::read(&json_path)
             .ok()
             .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
             .map(|v| {
@@ -57,13 +105,26 @@ pub fn scan_installed_versions(game_dir: &Path) -> Vec<VersionSummary> {
                     .and_then(|s| s.as_str())
                     .unwrap_or("")
                     .to_string();
-                (k, rt)
+                let ld = detect_loader_from_json(&v);
+                (k, rt, ld)
             })
-            .unwrap_or_else(|| ("release".to_string(), String::new()));
+            .unwrap_or_else(|| ("release".to_string(), String::new(), ModLoader::Vanilla));
+
+        let name_loader = ModLoader::detect(&id);
+        let loader = if name_loader != ModLoader::Vanilla {
+            name_loader
+        } else {
+            json_loader
+        };
+        let kind = if loader != ModLoader::Vanilla {
+            VersionKind::Modified
+        } else {
+            VersionKind::from_str(&kind_str, &id)
+        };
 
         out.push(VersionSummary {
-            kind: VersionKind::from_str(&kind_str, &id),
-            loader: ModLoader::detect(&id),
+            kind,
+            loader,
             release_time,
             installed: true,
             is_latest_release: false,
@@ -139,42 +200,112 @@ pub fn load_version_json(game_dir: &Path, version_id: &str) -> Result<VersionJso
         .map_err(|e| format!("Ошибка разбора {}.json: {}", version_id, e))
 }
 
+fn ensure_version_json_file(
+    game_dir: &Path,
+    version_id: &str,
+    manifest: Option<&VersionManifest>,
+) -> Result<(), String> {
+    let json_path = game_dir
+        .join("versions")
+        .join(version_id)
+        .join(format!("{}.json", version_id));
+    if json_path.is_file() {
+        return Ok(());
+    }
+    let url = manifest
+        .and_then(|m| m.versions.iter().find(|v| v.id == version_id))
+        .map(|v| v.url.clone())
+        .ok_or_else(|| format!("URL манифеста для {} не найден (обновите список)", version_id))?;
+    let resp = ureq::get(&url)
+        .set("User-Agent", "MilwhyLauncher/0.1")
+        .call()
+        .map_err(|e| format!("Ошибка загрузки {}.json: {}", version_id, e))?;
+    let text = resp
+        .into_string()
+        .map_err(|e| format!("Ошибка чтения {}.json: {}", version_id, e))?;
+    if let Some(parent) = json_path.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    fs::write(&json_path, text).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 pub fn resolve_version_json(
     game_dir: &Path,
     version_id: &str,
     manifest: Option<&VersionManifest>,
 ) -> Result<(VersionJson, Option<VersionJson>), String> {
-    let json_path = game_dir
-        .join("versions")
-        .join(version_id)
-        .join(format!("{}.json", version_id));
-    if !json_path.is_file() {
-        let url = manifest
-            .and_then(|m| m.versions.iter().find(|v| v.id == version_id))
-            .map(|v| v.url.clone())
-            .ok_or_else(|| format!("URL манифеста для {} не найден (обновите список)", version_id))?;
-        let resp = ureq::get(&url)
-            .set("User-Agent", "MilwhyLauncher/0.1")
-            .call()
-            .map_err(|e| format!("Ошибка загрузки {}.json: {}", version_id, e))?;
-        let text = resp
-            .into_string()
-            .map_err(|e| format!("Ошибка чтения {}.json: {}", version_id, e))?;
-        if let Some(parent) = json_path.parent() {
-            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    let mut chain: Vec<VersionJson> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut next_id = version_id.to_string();
+    while seen.insert(next_id.clone()) {
+        ensure_version_json_file(game_dir, &next_id, manifest)?;
+        let json = load_version_json(game_dir, &next_id)?;
+        let parent_id = json.inherits_from.clone();
+        chain.push(json);
+        match parent_id {
+            Some(id) if !id.trim().is_empty() => next_id = id,
+            _ => break,
         }
-        fs::write(&json_path, text).map_err(|e| e.to_string())?;
     }
+    if chain.is_empty() {
+        return Err(format!("Пустой JSON версии {}", version_id));
+    }
+    if chain.len() == 1 {
+        return Ok((chain.remove(0), None));
+    }
+    let root = chain.pop().unwrap();
+    let mut child = chain.remove(0);
+    // Flatten multi-level inheritance (alias -> loader -> vanilla) into the
+    // child profile plus the root vanilla profile, so classpath, assets and
+    // launch arguments include every level.
+    for mid in chain {
+        merge_parent_layer(&mut child, &mid);
+    }
+    child.inherits_from = Some(root.id.clone());
+    Ok((child, Some(root)))
+}
 
-    let child = load_version_json(game_dir, version_id)?;
-    let parent = if let Some(parent_id) = child.inherits_from.clone() {
-        let (p, _) = resolve_version_json(game_dir, &parent_id, manifest)?;
-        Some(p)
-    } else {
-        None
-    };
-
-    Ok((child, parent))
+fn merge_parent_layer(child: &mut VersionJson, parent: &VersionJson) {
+    if child.main_class.is_none() {
+        child.main_class = parent.main_class.clone();
+    }
+    if child.minecraft_arguments.is_none() {
+        child.minecraft_arguments = parent.minecraft_arguments.clone();
+    }
+    if let Some(parent_args) = parent.arguments.as_ref() {
+        if let Some(child_args) = child.arguments.as_mut() {
+            let mut game = parent_args.game.clone();
+            game.extend(std::mem::take(&mut child_args.game));
+            child_args.game = game;
+            let mut jvm = parent_args.jvm.clone();
+            jvm.extend(std::mem::take(&mut child_args.jvm));
+            child_args.jvm = jvm;
+        } else {
+            child.arguments = Some(parent_args.clone());
+        }
+    }
+    if !parent.libraries.is_empty() {
+        child.libraries.extend(parent.libraries.iter().cloned());
+    }
+    if child.asset_index.is_none() {
+        child.asset_index = parent.asset_index.clone();
+    }
+    if child.assets.is_none() {
+        child.assets = parent.assets.clone();
+    }
+    if child.downloads.is_none() {
+        child.downloads = parent.downloads.clone();
+    }
+    if child.java_version.is_none() {
+        child.java_version = parent.java_version.clone();
+    }
+    if child.logging.is_none() {
+        child.logging = parent.logging.clone();
+    }
+    if child.jar.is_none() {
+        child.jar = parent.jar.clone();
+    }
 }
 
 pub fn fetch_fabric_loaders_for_game(game_version: &str) -> Result<Vec<String>, String> {

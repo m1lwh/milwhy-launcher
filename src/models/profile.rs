@@ -77,12 +77,40 @@ impl ProfileOverrides {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BuildFolder {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub icon_path: Option<String>,
+    #[serde(default)]
+    pub builds: Vec<String>,
+}
+
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ProfilesStore {
     pub profiles: HashMap<String, ProfileOverrides>,
+    pub folders: Vec<BuildFolder>,
 }
 
 impl ProfilesStore {
+    pub fn folder_of(&self, build_id: &str) -> Option<&BuildFolder> {
+        self.folders
+            .iter()
+            .find(|f| f.builds.iter().any(|b| b == build_id))
+    }
+
+    pub fn folder_mut(&mut self, folder_id: &str) -> Option<&mut BuildFolder> {
+        self.folders.iter_mut().find(|f| f.id == folder_id)
+    }
+
+    pub fn remove_build_from_folders(&mut self, build_id: &str) {
+        for folder in &mut self.folders {
+            folder.builds.retain(|b| b != build_id);
+        }
+    }
+
     pub fn total_playtime_secs(&self) -> u64 {
         self.profiles.values().map(|p| p.playtime_secs).sum()
     }

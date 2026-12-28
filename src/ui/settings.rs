@@ -3,14 +3,15 @@ use crate::core::java::detect_java_installs;
 use crate::core::storage::open_path_in_os;
 use crate::i18n::Strings;
 use crate::models::config::{
-    GpuMode, JvmPreset, Language, OnLaunchAction, SeparateDirMode, ThemeKind,
+    CustomTheme, GpuMode, JvmPreset, Language, OnLaunchAction, SeparateDirMode, ThemeKind,
+    MAX_THEME_COLORS,
 };
 use crate::theme::{
-    action_button, blend, bold_font, draw_badge, draw_card_frame, icon_button, section_header,
-    segmented_pill, styled_input, styled_slider_u32, toggle_row, Palette,
+    action_button, blend, bold_font, draw_badge, draw_card_frame, icon_button, sample_gradient,
+    section_header, segmented_pill, styled_input, styled_slider_u32, toggle_row, Palette,
 };
 use crate::ui::icons::Icon;
-use egui::{CornerRadius, Stroke, Vec2};
+use egui::{CornerRadius, Pos2, Rect, Stroke, Vec2};
 
 pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
     let mut changed = false;
@@ -66,11 +67,285 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                             if selected { p.text } else { p.text_muted },
                         );
                         if resp.clicked() {
-                            app.cfg.theme = theme;
-                            changed = true;
+                            if app.cfg.theme == theme {
+                                app.theme_panel_open = !app.theme_panel_open;
+                            } else {
+                                app.cfg.theme = theme;
+                                app.cfg.custom_theme.enabled = false;
+                                changed = true;
+                            }
+                        }
+                        if selected && resp.secondary_clicked() {
+                            app.theme_panel_open = !app.theme_panel_open;
                         }
                     }
                 });
+
+                ui.add_space(8.0);
+                ui.horizontal_wrapped(|ui| {
+                    let label = if app.theme_panel_open {
+                        "Скрыть кастомизацию"
+                    } else {
+                        "Кастомизировать тему"
+                    };
+                    if action_button(
+                        ui,
+                        Some(Icon::Palette),
+                        label,
+                        Vec2::new(188.0, 30.0),
+                        if app.cfg.custom_theme.enabled {
+                            p.accent_deep
+                        } else {
+                            p.card
+                        },
+                        p.card_hover,
+                        if app.cfg.custom_theme.enabled {
+                            p.accent
+                        } else {
+                            p.text
+                        },
+                        Some(if app.cfg.custom_theme.enabled {
+                            p.accent
+                        } else {
+                            p.border_bright
+                        }),
+                        true,
+                    )
+                    .clicked()
+                    {
+                        app.theme_panel_open = !app.theme_panel_open;
+                    }
+                    if app.cfg.custom_theme.enabled {
+                        draw_badge(ui, "СВОЯ ТЕМА", p.accent_text, p.accent);
+                    }
+                    ui.label(
+                        egui::RichText::new("клик по активной теме также открывает панель")
+                            .size(11.0)
+                            .color(p.text_dim),
+                    );
+                });
+
+                if app.theme_panel_open {
+                    ui.add_space(8.0);
+                    egui::Frame::new()
+                        .fill(p.surface)
+                        .stroke(Stroke::new(1.0_f32, p.border_bright))
+                        .corner_radius(CornerRadius::same(p.radius.min(18)))
+                        .inner_margin(egui::Margin::same(14))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            let ct = &mut app.cfg.custom_theme;
+                            changed |= toggle_row(ui, &mut ct.enabled, "Включить свою тему", p);
+                            if ct.enabled {
+                                ui.add_space(6.0);
+                                let alpha_cols = ct.active_colors();
+                                let (prev_rect, _) = ui.allocate_exact_size(
+                                    Vec2::new(ui.available_width().min(420.0), 26.0),
+                                    egui::Sense::hover(),
+                                );
+                                let segments = 64;
+                                for i in 0..segments {
+                                    let t = i as f32 / segments as f32;
+                                    let x0 = prev_rect.left() + prev_rect.width() * t;
+                                    let x1 = prev_rect.left()
+                                        + prev_rect.width() * ((i + 1) as f32 / segments as f32);
+                                    let col = if ct.use_gradient {
+                                        let c = sample_gradient(&alpha_cols, t as f64);
+                                        egui::Color32::from_rgb(c[0], c[1], c[2])
+                                    } else {
+                                        egui::Color32::from_rgb(
+                                            ct.accent[0], ct.accent[1], ct.accent[2],
+                                        )
+                                    };
+                                    ui.painter().rect_filled(
+                                        Rect::from_min_max(
+                                            Pos2::new(x0, prev_rect.top()),
+                                            Pos2::new(x1 + 0.6, prev_rect.bottom()),
+                                        ),
+                                        CornerRadius::ZERO,
+                                        col,
+                                    );
+                                }
+                                ui.painter().rect_stroke(
+                                    prev_rect,
+                                    CornerRadius::ZERO,
+                                    Stroke::new(1.0_f32, p.border_bright),
+                                    egui::StrokeKind::Inside,
+                                );
+                                ui.add_space(8.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label(
+                                        egui::RichText::new("Основной RGB цвет:")
+                                            .size(12.0)
+                                            .color(p.text_muted),
+                                    );
+                                    if ui.color_edit_button_srgb(&mut ct.accent).changed() {
+                                        changed = true;
+                                    }
+                                    ui.label(
+                                        egui::RichText::new("нажмите на квадрат, чтобы выбрать цвет")
+                                            .size(10.5)
+                                            .color(p.text_dim),
+                                    );
+                                });
+                                ui.add_space(4.0);
+                                changed |= toggle_row(
+                                    ui,
+                                    &mut ct.use_gradient,
+                                    "Перелив из нескольких цветов (градиент)",
+                                    p,
+                                );
+                                if ct.use_gradient {
+                                    ui.label(
+                                        egui::RichText::new("Цвета градиента (от 2 до 4):")
+                                            .size(11.0)
+                                            .color(p.text_dim),
+                                    );
+                                    let can_remove = ct.colors.len() > 2;
+                                    let mut remove_idx = None;
+                                    let mut add_color = false;
+                                    for (i, col) in ct.colors.iter_mut().enumerate() {
+                                        ui.horizontal(|ui| {
+                                            ui.label(
+                                                egui::RichText::new(format!("Цвет {}", i + 1))
+                                                    .size(12.0)
+                                                    .color(p.text_muted),
+                                            );
+                                            if ui.color_edit_button_srgb(col).changed() {
+                                                changed = true;
+                                            }
+                                            if can_remove
+                                                && icon_button(
+                                                    ui,
+                                                    Icon::Close,
+                                                    26.0,
+                                                    p,
+                                                    p.text_muted,
+                                                    p.surface,
+                                                    p.card_hover,
+                                                    "Убрать цвет",
+                                                )
+                                                .clicked()
+                                            {
+                                                remove_idx = Some(i);
+                                            }
+                                        });
+                                    }
+                                    if let Some(i) = remove_idx {
+                                        ct.colors.remove(i);
+                                        changed = true;
+                                    }
+                                    if ct.colors.len() < MAX_THEME_COLORS
+                                        && action_button(
+                                            ui,
+                                            Some(Icon::Plus),
+                                            "Добавить цвет",
+                                            Vec2::new(146.0, 30.0),
+                                            p.accent_soft,
+                                            p.accent.gamma_multiply(0.25),
+                                            p.accent,
+                                            None,
+                                            true,
+                                        )
+                                        .clicked()
+                                    {
+                                        add_color = true;
+                                    }
+                                    if add_color {
+                                        let palette_next = [
+                                            [255, 99, 132],
+                                            [66, 220, 255],
+                                            [255, 196, 61],
+                                            [167, 255, 120],
+                                        ];
+                                        let pick = palette_next[ct.colors.len() % palette_next.len()];
+                                        ct.colors.push(pick);
+                                        changed = true;
+                                    }
+                                    ui.add_space(4.0);
+                                    changed |= toggle_row(ui, &mut ct.animate, "Анимация перелива", p);
+                                    ui.horizontal(|ui| {
+                                        ui.label(
+                                            egui::RichText::new("Скорость перелива:")
+                                                .size(12.0)
+                                                .color(p.text_muted),
+                                        );
+                                        let mut sp = ct.safe_speed();
+                                        if ui
+                                            .add(
+                                                egui::Slider::new(&mut sp, 0.15..=3.0)
+                                                    .show_value(false),
+                                            )
+                                            .changed()
+                                        {
+                                            ct.speed = sp;
+                                            changed = true;
+                                        }
+                                        ui.label(
+                                            egui::RichText::new(format!("x{:.1}", sp))
+                                                .size(12.0)
+                                                .color(p.text),
+                                        );
+                                    });
+                                } else {
+                                    ui.label(
+                                        egui::RichText::new(
+                                            "Градиент выключен: используется основной RGB цвет.",
+                                        )
+                                        .size(11.5)
+                                        .color(p.text_dim),
+                                    );
+                                }
+                                ui.add_space(4.0);
+                                changed |= toggle_row(
+                                    ui,
+                                    &mut ct.use_custom_bg,
+                                    "Свой цвет фона интерфейса",
+                                    p,
+                                );
+                                if ct.use_custom_bg {
+                                    ui.horizontal(|ui| {
+                                        ui.label(
+                                            egui::RichText::new("Фон:")
+                                                .size(12.0)
+                                                .color(p.text_muted),
+                                        );
+                                        if ui.color_edit_button_srgb(&mut ct.bg).changed() {
+                                            changed = true;
+                                        }
+                                    });
+                                }
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        egui::RichText::new("Скругление углов:")
+                                            .size(12.0)
+                                            .color(p.text_muted),
+                                    );
+                                    let mut r = ct.corner_radius as u32;
+                                    if ui.add(egui::Slider::new(&mut r, 0..=24)).changed() {
+                                        ct.corner_radius = r as u8;
+                                        changed = true;
+                                    }
+                                });
+                                if action_button(
+                                    ui,
+                                    Some(Icon::Refresh),
+                                    "Сбросить кастомизацию",
+                                    Vec2::new(190.0, 30.0),
+                                    p.card,
+                                    p.card_hover,
+                                    p.text,
+                                    Some(p.border_bright),
+                                    true,
+                                )
+                                .clicked()
+                                {
+                                    *ct = CustomTheme::default();
+                                    changed = true;
+                                }
+                            }
+                        });
+                }
 
                 ui.add_space(10.0);
                 ui.horizontal_wrapped(|ui| {
@@ -525,7 +800,7 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                 changed |= toggle_row(
                     ui,
                     &mut app.cfg.use_authlib_injector,
-                    "authlib-injector (скины Ely.by)",
+                    "authlib-injector (скины и плащи Ely.by, Milwhy)",
                     p,
                 );
             });

@@ -56,12 +56,15 @@ def make_user_uuid(username_lower: str) -> str:
     return uuid.uuid5(ns, f"milwhy:{username_lower}").hex
 
 
-def create_access_token(user_id: int, user_uuid: str, username: str) -> str:
+def create_access_token(
+    user_id: int, user_uuid: str, username: str, token_version: int = 0
+) -> str:
     now = int(time.time())
     payload: dict[str, Any] = {
         "sub": str(user_id),
         "uuid": user_uuid,
         "username": username,
+        "tv": int(token_version),
         "iat": now,
         "exp": now + settings.access_token_ttl_sec,
         "typ": "access",

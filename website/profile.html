@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="basalt">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Профили / Milwhy Launcher</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://milwhy-launcher-api.onrender.com; connect-src 'self' https://milwhy-launcher-api.onrender.com http://127.0.0.1:8000;">
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Unbounded:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/main.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a href="index.html" class="brand">
+        <img src="assets/mark.svg" alt="Milwhy" width="24" height="24">
+        <span>Milwhy</span>
+      </a>
+      <nav class="nav" id="site-nav" aria-label="Навигация">
+        <a href="index.html">Главная</a>
+        <a href="account.html">Аккаунт</a>
+        <a href="profile.html" class="active">Профили</a>
+        <a href="admin.html" id="nav-admin-link" style="display:none;">Админ</a>
+        <a href="offer.html">Оферта</a>
+        <a href="privacy.html">Данные</a>
+      </nav>
+      <div class="topbar-actions">
+        <a href="https://discord.gg/JNFGarY2VF" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-ghost" title="Discord" aria-label="Discord" style="padding:0 9px;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.317 4.37a19.79 19.79 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.74 19.74 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.13 13.13 0 0 1-1.872-.892.077.077 0 0 1-.008-.128c.126-.094.252-.192.372-.292a.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.1.246.198.373.292a.077.077 0 0 1-.006.127 12.3 12.3 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.84 19.84 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg>
+        </a>
+        <button type="button" class="btn btn-sm btn-ghost mono" id="site-theme-toggle">ПЕРГАМЕНТ</button>
+        <button type="button" class="menu-toggle" id="menu-toggle">МЕНЮ</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="doc-hero">
+      <div class="container">
+        <div class="eyebrow">
+          <span class="eyebrow-sq" aria-hidden="true"></span>
+          <span>Профили игроков</span>
+        </div>
+        <h1 class="display section-title" style="margin-top:14px;">Публичные профили</h1>
+        <p class="hero-lead">
+          Найдите игрока по нику, посмотрите статус, описание, аватарку и обложку. Видимость профиля настраивается в личном кабинете.
+        </p>
+        <form id="profile-search-form" class="profile-search">
+          <input id="profile-query" type="text" maxlength="64" placeholder="Ник игрока" aria-label="Ник игрока" autocomplete="off" required>
+          <button type="submit" class="btn btn-primary">Открыть профиль</button>
+        </form>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div id="profile-notice" class="notice-bar" style="display:none;" role="status"></div>
+
+        <div id="profile-empty" class="split-pane profile-empty">
+          <h2 class="display pane-title">Как открыть профиль</h2>
+          <p class="muted-note">Введите ник игрока в поле выше или откройте ссылку вида <span class="mono">profile.html?u=Ник</span>. Свой профиль можно открыть из личного кабинета.</p>
+        </div>
+
+        <div id="profile-card" style="display:none;">
+          <div class="profile-hero">
+            <div class="profile-cover" id="profile-cover-box">
+              <img id="profile-cover-img" alt="Обложка профиля" hidden>
+              <div class="profile-cover-shade" aria-hidden="true"></div>
+            </div>
+            <div class="profile-identity">
+              <div class="profile-avatar" id="profile-avatar-box">
+                <img id="profile-avatar-img" alt="Аватарка" hidden>
+                <span id="profile-avatar-fallback">?</span>
+              </div>
+              <div class="profile-main">
+                <div class="profile-tags" id="profile-tags"></div>
+                <h2 class="display profile-name" id="profile-username">-</h2>
+                <p class="profile-status" id="profile-status"></p>
+                <p class="profile-bio" id="profile-bio"></p>
+              </div>
+              <div class="profile-actions" id="profile-actions"></div>
+            </div>
+          </div>
+          <div class="profile-details" id="profile-details">
+            <div class="adv-kv">
+              <div class="adv-kv-row"><span>UUID</span><strong class="mono profile-uuid" id="profile-uuid">-</strong></div>
+              <div class="adv-kv-row"><span>Видимость</span><strong id="profile-visibility">-</strong></div>
+              <div class="adv-kv-row"><span>Дружба</span><strong id="profile-relationship">-</strong></div>
+              <div class="adv-kv-row"><span>Регистрация</span><strong id="profile-created">-</strong></div>
+            </div>
+          </div>
+          <div class="split-pane profile-hidden-note" id="profile-hidden-note" style="display:none;">
+            <h2 class="display pane-title">Профиль скрыт</h2>
+            <p class="muted-note" id="profile-hidden-text">Владелец ограничил доступ к описанию, аватарке и обложке.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-bottom" style="padding-top:0;">
+      <span>Milwhy Launcher · 2026</span>
+      <span><a href="index.html">Главная</a> · <a href="account.html">Аккаунт</a> · <a href="offer.html">Оферта</a> · <a href="privacy.html">Данные</a></span>
+    </div>
+  </footer>
+
+  <script src="js/config.js"></script>
+  <script src="js/main.js"></script>
+  <script src="js/profile.js"></script>
+</body>
+</html>

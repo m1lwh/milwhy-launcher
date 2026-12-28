@@ -15,6 +15,7 @@ fn setup_fonts(ctx: &egui::Context) {
     let regular = include_bytes!("../assets/fonts/NotoSans-Regular.ttf");
     let semibold = include_bytes!("../assets/fonts/NotoSans-SemiBold.ttf");
     let mono = include_bytes!("../assets/fonts/NotoSansMono-Regular.ttf");
+    let fallback = include_bytes!("../assets/fonts/DejaVuSans.ttf");
 
     fonts.font_data.insert(
         "noto_regular".to_owned(),
@@ -28,6 +29,10 @@ fn setup_fonts(ctx: &egui::Context) {
         "noto_mono".to_owned(),
         Arc::new(FontData::from_static(mono)),
     );
+    fonts.font_data.insert(
+        "dejavu_fallback".to_owned(),
+        Arc::new(FontData::from_static(fallback)),
+    );
 
     fonts
         .families
@@ -36,19 +41,23 @@ fn setup_fonts(ctx: &egui::Context) {
         .insert(0, "noto_regular".to_owned());
     fonts
         .families
-        .entry(FontFamily::Name("semibold".into()))
+        .entry(FontFamily::Proportional)
         .or_default()
-        .push("noto_semibold".to_owned());
-    fonts
-        .families
-        .entry(FontFamily::Name("semibold".into()))
-        .or_default()
-        .push("noto_regular".to_owned());
+        .push("dejavu_fallback".to_owned());
+    let sb = fonts.families.entry(FontFamily::Name("semibold".into())).or_default();
+    sb.push("noto_semibold".to_owned());
+    sb.push("noto_regular".to_owned());
+    sb.push("dejavu_fallback".to_owned());
     fonts
         .families
         .entry(FontFamily::Monospace)
         .or_default()
         .insert(0, "noto_mono".to_owned());
+    fonts
+        .families
+        .entry(FontFamily::Monospace)
+        .or_default()
+        .push("dejavu_fallback".to_owned());
 
     ctx.set_fonts(fonts);
 }
@@ -72,6 +81,7 @@ fn load_window_icon() -> egui::IconData {
 }
 
 fn main() -> eframe::Result<()> {
+    core::memory::limit_heap_growth();
     let native_options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Milwhy Launcher")

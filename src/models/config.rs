@@ -1,3 +1,4 @@
+use crate::models::account::{Account, AccountType};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -86,6 +87,66 @@ pub enum JvmPreset {
     Custom,
 }
 
+pub const MAX_THEME_COLORS: usize = 4;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CustomTheme {
+    pub enabled: bool,
+    pub accent: [u8; 3],
+    pub use_gradient: bool,
+    pub colors: Vec<[u8; 3]>,
+    pub animate: bool,
+    pub speed: f32,
+    pub use_custom_bg: bool,
+    pub bg: [u8; 3],
+    pub corner_radius: u8,
+}
+
+impl Default for CustomTheme {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            accent: [18, 236, 132],
+            use_gradient: true,
+            colors: vec![
+                [18, 236, 132],
+                [122, 66, 245],
+                [64, 196, 255],
+                [255, 96, 178],
+            ],
+            animate: true,
+            speed: 1.0,
+            use_custom_bg: false,
+            bg: [7, 9, 14],
+            corner_radius: 12,
+        }
+    }
+}
+
+impl CustomTheme {
+    pub fn active_colors(&self) -> Vec<[u8; 3]> {
+        let mut out: Vec<[u8; 3]> = self
+            .colors
+            .iter()
+            .copied()
+            .take(MAX_THEME_COLORS)
+            .collect();
+        if out.is_empty() {
+            out.push(self.accent);
+        }
+        out
+    }
+
+    pub fn safe_speed(&self) -> f32 {
+        if self.speed.is_finite() {
+            self.speed.clamp(0.15, 3.0)
+        } else {
+            1.0
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct VersionFilters {
@@ -151,6 +212,7 @@ pub struct LauncherConfig {
     pub filters: VersionFilters,
     pub compact_sidebar: bool,
     pub animated_banner: bool,
+    pub custom_theme: CustomTheme,
     pub first_run_done: bool,
     pub suppress_perf_warning: bool,
 }
@@ -195,6 +257,7 @@ impl Default for LauncherConfig {
             filters: VersionFilters::default(),
             compact_sidebar: false,
             animated_banner: true,
+            custom_theme: CustomTheme::default(),
             first_run_done: false,
             suppress_perf_warning: false,
         }
@@ -212,6 +275,13 @@ impl LauncherConfig {
             SeparateDirMode::None => root,
             SeparateDirMode::Version => root.join("home").join(version_id),
         }
+    }
+
+    /// Milwhy accounts get their skin and cape through the launcher's local skin server.
+    pub fn uses_milwhy_skins(&self, account: &Account) -> bool {
+        account.account_type == AccountType::Milwhy
+            && !account.use_ely_skin
+            && self.use_authlib_injector
     }
 
     pub fn recommended_memory_mb(&self, total_ram_mb: u32) -> u32 {
