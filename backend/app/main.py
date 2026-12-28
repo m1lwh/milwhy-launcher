@@ -37,7 +37,9 @@ from .security import (
 )
 from .skins import (
     MAX_PROFILE_IMAGE_BYTES,
+    MAX_ANIMATED_CAPE_BYTES,
     validate_and_sanitize_profile_image,
+    validate_and_sanitize_animated_cape,
     validate_and_sanitize_texture,
 )
 from .steve import build_steve_png
@@ -164,6 +166,12 @@ def _cover_url(row: dict[str, Any]) -> str | None:
     return f"{settings.public_base_url}/users/{row['uuid']}/cover?v={int(row['cover_version'])}"
 
 
+def _cape_animation_url(row: dict[str, Any]) -> str | None:
+    if not row.get("cape_gif"):
+        return None
+    return f"{settings.public_base_url}/users/{row['uuid']}/cape.gif?v={int(row.get('cape_version') or 0)}"
+
+
 def _public_user(row: dict[str, Any]) -> dict[str, Any]:
     skin_url = storage.public_url(row.get("skin_key"), int(row.get("skin_version") or 0))
     return {
@@ -174,6 +182,7 @@ def _public_user(row: dict[str, Any]) -> dict[str, Any]:
         "has_custom_skin": skin_url is not None,
         "skin_model": row.get("skin_model") or "classic",
         "cape_url": storage.public_url(row.get("cape_key"), int(row.get("cape_version") or 0)),
+        "cape_animation_url": _cape_animation_url(row),
         "is_admin": _is_admin_user(row),
         "created_at": row["created_at"],
     }
@@ -574,26 +583,35 @@ async def upload_skin(
     user: dict[str, Any] = Depends(current_user),
 ) -> dict[str, Any]:
     clean_kind = kind.strip().lower()
-    if clean_kind not in ("skin", "cape"):
+    if clean_kind not in ("skin", "cape", "cape_gif"):
         raise HTTPException(status_code=400, detail="Недопустимый тип текстуры")
     clean_model = model.strip().lower()
     if clean_model not in ("classic", "slim"):
         clean_model = "classic"
 
-    raw = await file.read(130 * 1024)
-    try:
-        sanitized = validate_and_sanitize_texture(raw, kind=clean_kind)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+    if clean_kind == "cape_gif":
+        raw = await file.read(MAX_ANIMATED_CAPE_BYTES + 1)
+        try:
+            sanitized, first_frame = validate_and_sanitize_animated_cape(raw)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+    else:
+        raw = await file.read(130 * 1024)
+        try:
+            sanitized = validate_and_sanitize_texture(raw, kind=clean_kind)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        first_frame = sanitized
 
     now = int(time.time())
-    key = f"{clean_kind}s/{user['uuid']}.png"
+    storage_kind = "cape" if clean_kind == "cape_gif" else clean_kind
+    key = f"{storage_kind}s/{user['uuid']}.png"
     if storage.use_s3:
-        storage.put_png(key, sanitized)
-        if clean_kind == "cape":
+        storage.put_png(key, first_frame)
+        if clean_kind in ("cape", "cape_gif"):
             db.execute(
-                "UPDATE users SET cape_key = %s, cape_version = %s, cape_png = NULL WHERE id = %s",
-                (key, now, user["id"]),
+                "UPDATE users SET cape_key = %s, cape_version = %s, cape_png = NULL, cape_gif = %s WHERE id = %s",
+                (key, now, sanitized if clean_kind == "cape_gif" else None, user["id"]),
             )
         else:
             db.execute(
@@ -601,10 +619,10 @@ async def upload_skin(
                 (key, clean_model, now, user["id"]),
             )
     else:
-        if clean_kind == "cape":
+        if clean_kind in ("cape", "cape_gif"):
             db.execute(
-                "UPDATE users SET cape_key = %s, cape_version = %s, cape_png = %s WHERE id = %s",
-                (key, now, sanitized, user["id"]),
+                "UPDATE users SET cape_key = %s, cape_version = %s, cape_png = %s, cape_gif = %s WHERE id = %s",
+                (key, now, first_frame, sanitized if clean_kind == "cape_gif" else None, user["id"]),
             )
         else:
             db.execute(
@@ -721,6 +739,30 @@ def profile_cover(
     authorization: str | None = Header(default=None),
 ) -> RawResponse:
     return _serve_profile_media(uuid_or_name, "cover", authorization)
+
+
+@app.get("/users/{uuid_or_name}/cape.gif")
+def profile_animated_cape(
+    uuid_or_name: str,
+    authorization: str | None = Header(default=None),
+) -> RawResponse:
+    row = _find_user(uuid_or_name)
+    if not row:
+        raise HTTPException(status_code=404, detail="Not found")
+    viewer = None
+    if authorization and authorization.lower().startswith("bearer "):
+        try:
+            viewer = current_user(authorization)
+        except HTTPException:
+            viewer = None
+    if not _can_view_profile(row, viewer) or not row.get("cape_gif"):
+        raise HTTPException(status_code=404, detail="Not found")
+    return RawResponse(
+        content=bytes(row["cape_gif"]),
+        media_type="image/gif",
+        headers={"Cache-Control": "private, max-age=3600" if _profile_visibility(row) != "public"
+                 else "public, max-age=31536000, immutable"},
+    )
 
 
 def _serve_profile_media(

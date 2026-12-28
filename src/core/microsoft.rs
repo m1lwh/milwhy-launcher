@@ -140,7 +140,11 @@ pub fn authenticate_microsoft_browser(
         .send_string(&dc_form)
         .map_err(|e| match e {
             ureq::Error::Status(code, r) => {
-                format!("Microsoft OAuth2 ({}): {}", code, r.into_string().unwrap_or_default())
+                format!(
+                    "Microsoft OAuth2 ({}): {}",
+                    code,
+                    r.into_string().unwrap_or_default()
+                )
             }
             other => format!("Ошибка сети Microsoft: {}", other),
         })?;
@@ -183,7 +187,10 @@ pub fn authenticate_microsoft_browser(
                     if err.error == "authorization_pending" || err.error == "slow_down" {
                         continue;
                     }
-                    return Err(format!("Microsoft: {} - {}", err.error, err.error_description));
+                    return Err(format!(
+                        "Microsoft: {} - {}",
+                        err.error, err.error_description
+                    ));
                 }
                 return Err(format!("Microsoft ошибка: {}", body));
             }
@@ -255,6 +262,7 @@ pub fn authenticate_microsoft_browser(
         access_token: Some(mc_tok.access_token),
         client_token: None,
         skin_url: None,
+        avatar_url: None,
         added_at: chrono::Local::now().format("%Y-%m-%d %H:%M").to_string(),
         email: None,
         use_ely_skin: false,

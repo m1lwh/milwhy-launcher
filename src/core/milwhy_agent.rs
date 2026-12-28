@@ -62,7 +62,16 @@ pub fn pack_format_for(version: &str) -> Option<(u32, bool)> {
             16 => (if patch >= 2 { 6 } else { 5 }, false),
             17 => (7, false),
             18 => (if patch >= 2 { 9 } else { 8 }, false),
-            19 => (if patch <= 2 { 9 } else if patch == 3 { 12 } else { 13 }, false),
+            19 => (
+                if patch <= 2 {
+                    9
+                } else if patch == 3 {
+                    12
+                } else {
+                    13
+                },
+                false,
+            ),
             20 => (
                 if patch <= 1 {
                     15
@@ -125,7 +134,10 @@ pub fn install_icon_pack(instance_dir: &Path, version: &str) -> Result<(), Strin
     };
     let font = "{\"providers\":[{\"type\":\"bitmap\",\"file\":\"milwhy:font/icon.png\",\"ascent\":8,\"height\":8,\"chars\":[\"\\uE000\"]}]}\n";
     write_if_changed(&pack_dir.join("pack.mcmeta"), mcmeta.as_bytes())?;
-    write_if_changed(&pack_dir.join("assets/milwhy/font/icon.json"), font.as_bytes())?;
+    write_if_changed(
+        &pack_dir.join("assets/milwhy/font/icon.json"),
+        font.as_bytes(),
+    )?;
     write_if_changed(
         &pack_dir.join("assets/milwhy/textures/font/icon.png"),
         ICON_PNG,
@@ -136,7 +148,11 @@ pub fn install_icon_pack(instance_dir: &Path, version: &str) -> Result<(), Strin
 
 fn enable_pack_in_options(path: &Path) -> Result<(), String> {
     let existing = fs::read_to_string(path).unwrap_or_default();
-    let newline = if existing.contains("\r\n") { "\r\n" } else { "\n" };
+    let newline = if existing.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
     let trailing_newline = existing.ends_with('\n');
     let mut lines: Vec<String> = existing
         .split('\n')
@@ -264,10 +280,7 @@ fn detect_base_version(chain: &[VersionJson], profile: Option<&ProfileOverrides>
             return mc.to_string();
         }
     }
-    chain
-        .last()
-        .map(|v| v.id.clone())
-        .unwrap_or_default()
+    chain.last().map(|v| v.id.clone()).unwrap_or_default()
 }
 
 fn detect_loader_from_chain(chain: &[VersionJson]) -> ModLoader {
@@ -471,7 +484,6 @@ pub fn ensure_platform_mappings(mc_version: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -486,12 +498,18 @@ mod tests {
         enable_pack_in_options(&opts).unwrap();
         enable_pack_in_options(&opts).unwrap();
         let text = fs::read_to_string(&opts).unwrap();
-        assert!(text.contains("resourcePacks:[\"vanilla\",\"file/milwhy_icon\"]"), "{text}");
+        assert!(
+            text.contains("resourcePacks:[\"vanilla\",\"file/milwhy_icon\"]"),
+            "{text}"
+        );
         assert_eq!(text.matches("file/milwhy_icon").count(), 1);
         // Missing options.txt still gets a valid one-line file.
         fs::remove_file(&opts).unwrap();
         enable_pack_in_options(&opts).unwrap();
-        assert_eq!(fs::read_to_string(&opts).unwrap(), "resourcePacks:[\"file/milwhy_icon\"]\n");
+        assert_eq!(
+            fs::read_to_string(&opts).unwrap(),
+            "resourcePacks:[\"file/milwhy_icon\"]\n"
+        );
         let _ = fs::remove_dir_all(dir);
     }
 
@@ -529,7 +547,9 @@ mod tests {
 
     fn authored(id: &str, loader: ModLoader, parent: &str, lib: &str) -> VersionJson {
         let main = match loader {
-            ModLoader::NeoForge | ModLoader::Forge => "cpw.mods.bootstraplauncher.BootstrapLauncher",
+            ModLoader::NeoForge | ModLoader::Forge => {
+                "cpw.mods.bootstraplauncher.BootstrapLauncher"
+            }
             ModLoader::Fabric => "net.fabricmc.loader.impl.launch.knot.KnotClient",
             ModLoader::Quilt => "org.quiltmc.loader.impl.launch.knot.KnotClient",
             ModLoader::OptiFine => "optifine.OptiFineTweaker",
@@ -547,7 +567,12 @@ mod tests {
     fn plans_cover_vanilla_and_all_loaders() {
         let forge = build_plan(
             &[
-                authored("1.20.1-forge-47.2.0", ModLoader::Forge, "1.20.1", "net.minecraftforge:forge:1.20.1-47.2.0"),
+                authored(
+                    "1.20.1-forge-47.2.0",
+                    ModLoader::Forge,
+                    "1.20.1",
+                    "net.minecraftforge:forge:1.20.1-47.2.0",
+                ),
                 vanilla("1.20.1"),
             ],
             None,
@@ -562,7 +587,12 @@ mod tests {
 
         let fabric = build_plan(
             &[
-                authored("Fabric 1.20.1", ModLoader::Fabric, "1.20.1", "net.fabricmc:fabric-loader:0.16.0"),
+                authored(
+                    "Fabric 1.20.1",
+                    ModLoader::Fabric,
+                    "1.20.1",
+                    "net.fabricmc:fabric-loader:0.16.0",
+                ),
                 vanilla("1.20.1"),
             ],
             None,
@@ -573,7 +603,12 @@ mod tests {
 
         let quilt = build_plan(
             &[
-                authored("Quilt 1.20.1", ModLoader::Quilt, "1.20.1", "org.quiltmc:quilt-loader:0.20.0"),
+                authored(
+                    "Quilt 1.20.1",
+                    ModLoader::Quilt,
+                    "1.20.1",
+                    "org.quiltmc:quilt-loader:0.20.0",
+                ),
                 vanilla("1.20.1"),
             ],
             None,
@@ -583,7 +618,12 @@ mod tests {
 
         let nf_old = build_plan(
             &[
-                authored("neoforge-20.4.100", ModLoader::NeoForge, "1.20.4", "net.neoforged:neoforge:20.4.100"),
+                authored(
+                    "neoforge-20.4.100",
+                    ModLoader::NeoForge,
+                    "1.20.4",
+                    "net.neoforged:neoforge:20.4.100",
+                ),
                 vanilla("1.20.4"),
             ],
             None,
@@ -594,7 +634,12 @@ mod tests {
 
         let nf_new = build_plan(
             &[
-                authored("neoforge-21.1.100", ModLoader::NeoForge, "1.21.1", "net.neoforged:neoforge:21.1.100"),
+                authored(
+                    "neoforge-21.1.100",
+                    ModLoader::NeoForge,
+                    "1.21.1",
+                    "net.neoforged:neoforge:21.1.100",
+                ),
                 vanilla("1.21.1"),
             ],
             None,
@@ -604,7 +649,12 @@ mod tests {
 
         let fabric_26 = build_plan(
             &[
-                authored("Fabric 26.2", ModLoader::Fabric, "26.2", "net.fabricmc:fabric-loader:0.20.1"),
+                authored(
+                    "Fabric 26.2",
+                    ModLoader::Fabric,
+                    "26.2",
+                    "net.fabricmc:fabric-loader:0.20.1",
+                ),
                 version(serde_json::json!({"id": "26.2"})),
             ],
             None,
@@ -616,7 +666,12 @@ mod tests {
 
         let forge_26 = build_plan(
             &[
-                authored("26.2-forge-65.1.10", ModLoader::Forge, "26.2", "net.minecraftforge:forge:26.2-65.1.10"),
+                authored(
+                    "26.2-forge-65.1.10",
+                    ModLoader::Forge,
+                    "26.2",
+                    "net.minecraftforge:forge:26.2-65.1.10",
+                ),
                 version(serde_json::json!({"id": "26.2"})),
             ],
             None,
@@ -642,7 +697,12 @@ mod tests {
 
         let old_forge = build_plan(
             &[
-                authored("1.12.2-forge-14.23.5.2860", ModLoader::Forge, "1.12.2", "net.minecraftforge:forge:1.12.2-14.23.5.2860"),
+                authored(
+                    "1.12.2-forge-14.23.5.2860",
+                    ModLoader::Forge,
+                    "1.12.2",
+                    "net.minecraftforge:forge:1.12.2-14.23.5.2860",
+                ),
                 version(serde_json::json!({"id": "1.12.2"})),
             ],
             None,
@@ -654,8 +714,15 @@ mod tests {
 
         let aliased_forge = build_plan(
             &[
-                version(serde_json::json!({"id": "Мой фордж", "inheritsFrom": "1.19.2-forge-43.2.0"})),
-                authored("1.19.2-forge-43.2.0", ModLoader::Forge, "1.19.2", "net.minecraftforge:forge:1.19.2-43.2.0"),
+                version(
+                    serde_json::json!({"id": "Мой фордж", "inheritsFrom": "1.19.2-forge-43.2.0"}),
+                ),
+                authored(
+                    "1.19.2-forge-43.2.0",
+                    ModLoader::Forge,
+                    "1.19.2",
+                    "net.minecraftforge:forge:1.19.2-43.2.0",
+                ),
                 vanilla("1.19.2"),
             ],
             None,

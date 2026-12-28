@@ -13,6 +13,9 @@
   var avatarBlobUrl = null;
   var coverBlobUrl = null;
   var mediaSeq = { avatar: 0, cover: 0 };
+  var capeAnimationBlobUrl = null;
+  var capeAnimationTimer = null;
+  var capeAnimationSeq = 0;
 
   function $(id) {
     return document.getElementById(id);
@@ -209,9 +212,19 @@
     setMedia("cover", profCoverImg, user.cover_url);
   }
 
-  function initViewer(skinSrc, model, capeSrc) {
+  function stopCapeAnimation() {
+    capeAnimationSeq++;
+    if (capeAnimationTimer) clearInterval(capeAnimationTimer);
+    capeAnimationTimer = null;
+    if (capeAnimationBlobUrl) URL.revokeObjectURL(capeAnimationBlobUrl);
+    capeAnimationBlobUrl = null;
+  }
+
+  function initViewer(skinSrc, model, capeSrc, capeAnimationSrc) {
     var canvas = $("skin_container");
     if (!canvas || typeof skinview3d === "undefined") return;
+    stopCapeAnimation();
+    var animationSeq = capeAnimationSeq;
     var src = skinSrc || "assets/steve.png";
     if (!skinViewer) {
       skinViewer = new skinview3d.SkinViewer({
@@ -230,10 +243,34 @@
     }
     if (skinViewer && capeSrc) {
       skinViewer.loadCape(capeSrc);
+    } else if (skinViewer) {
+      skinViewer.loadCape(null);
+    }
+    if (capeAnimationSrc) {
+      fetchMedia(capeAnimationSrc)
+        .then(function (response) {
+          if (!response.ok) throw new Error("cape");
+          return response.blob();
+        })
+        .then(function (blob) {
+          if (animationSeq !== capeAnimationSeq) return;
+          capeAnimationBlobUrl = URL.createObjectURL(blob);
+          var gif = new Image();
+          gif.onload = function () {
+            if (animationSeq !== capeAnimationSeq || !skinViewer) return;
+            skinViewer.loadCape(gif);
+            capeAnimationTimer = setInterval(function () {
+              if (animationSeq === capeAnimationSeq && skinViewer) skinViewer.loadCape(gif);
+            }, 100);
+          };
+          gif.src = capeAnimationBlobUrl;
+        })
+        .catch(function () {});
     }
   }
 
   function showAuth() {
+    stopCapeAnimation();
     authView.style.display = "grid";
     profileView.style.display = "none";
     if (navAdminLink) navAdminLink.style.display = "none";
@@ -264,7 +301,7 @@
     if (navAdminLink) navAdminLink.style.display = isAdm ? "inline-flex" : "none";
     if (profAdminBtn) profAdminBtn.style.display = isAdm ? "inline-flex" : "none";
     applyMediaState(user);
-    initViewer(user.skin_url || "assets/steve.png", user.skin_model, user.cape_url);
+    initViewer(user.skin_url || "assets/steve.png", user.skin_model, user.cape_url, user.cape_animation_url);
   }
 
   async function submitProfileMedia(kind, fileInput, btn) {
@@ -512,13 +549,18 @@
       e.preventDefault();
       clearNotice();
       var f = capeFile.files && capeFile.files[0];
+      var isGif = Boolean(f && (f.type === "image/gif" || /\.gif$/i.test(f.name)));
       if (!f) {
-        notify("Выберите PNG-файл 64x32", true);
+        notify("Выберите PNG 64x32 или GIF-файл", true);
+        return;
+      }
+      if (f.size > (isGif ? 5 * 1024 * 1024 : 128 * 1024)) {
+        notify(isGif ? "GIF плаща превышает лимит 5 MB" : "PNG плаща превышает лимит 128 KB", true);
         return;
       }
       var fd = new FormData();
       fd.append("file", f);
-      fd.append("kind", "cape");
+      fd.append("kind", isGif ? "cape_gif" : "cape");
       fd.append("model", skinModel.value);
       try {
         var res = await apiFetch("/me/skin", { method: "POST", body: fd });
@@ -529,7 +571,7 @@
           return;
         }
         showProfile(data);
-        notify("Плащ загружен", false);
+        notify(isGif ? "Анимированный плащ загружен" : "Плащ загружен", false);
       } catch (err) {
         notify("Ошибка загрузки плаща", true);
       }

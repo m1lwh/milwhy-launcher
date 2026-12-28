@@ -20,6 +20,7 @@ from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from .config import settings
 from .db import db
 from .security import decode_access_token
+from .skins import animated_cape_frame_by_digest, current_animated_cape_frame
 from .storage import storage
 
 _KEY_NAME = "yggdrasil_private_key_pem"
@@ -113,8 +114,10 @@ def _texture_bytes(row: dict[str, Any], kind: str) -> bytes | None:
     return None
 
 
-def _texture_info(row: dict[str, Any], kind: str) -> dict[str, Any] | None:
-    data = _texture_bytes(row, kind)
+def _texture_info(
+    row: dict[str, Any], kind: str, data_override: bytes | None = None
+) -> dict[str, Any] | None:
+    data = data_override if data_override is not None else _texture_bytes(row, kind)
     if not data:
         return None
     digest = hashlib.sha1(data).hexdigest()
@@ -139,7 +142,14 @@ def signed_profile(row: dict[str, Any]) -> dict[str, Any]:
         if (row.get("skin_model") or "classic") == "slim":
             entry["metadata"] = {"model": "slim"}
         textures["SKIN"] = entry
-    cape = _texture_info(row, "cape")
+    animated_cape = row.get("cape_gif")
+    frame_delay = None
+    cape_data = None
+    if animated_cape:
+        current = current_animated_cape_frame(bytes(animated_cape))
+        if current:
+            cape_data, frame_delay = current
+    cape = _texture_info(row, "cape", cape_data)
     if cape is not None:
         textures["CAPE"] = {"url": cape["url"]}
     # Mojang returns an unsigned, texture-less profile when nothing is set.
@@ -162,13 +172,17 @@ def signed_profile(row: dict[str, Any]) -> dict[str, Any]:
     signature = base64.b64encode(
         key.sign(value.encode("ascii"), padding.PKCS1v15(), hashes.SHA1())
     ).decode("ascii")
-    return {
+    result = {
         "id": uuid,
         "name": row["username"],
         "properties": [
             {"name": "textures", "value": value, "signature": signature}
         ],
     }
+    if frame_delay is not None:
+        result["milwhyAnimatedCape"] = True
+        result["milwhyCapeFrameDelayMs"] = frame_delay
+    return result
 
 
 def find_user(uuid_or_name: str) -> dict[str, Any] | None:
@@ -246,7 +260,17 @@ def texture_response(uuid: str, kind: str, digest: str) -> bytes | None:
     row = find_user(clean)
     if not row:
         return None
-    info = _texture_info(row, kind)
+    if kind == "cape" and row.get("cape_gif"):
+        frame = animated_cape_frame_by_digest(bytes(row["cape_gif"]), digest)
+        if frame is not None:
+            return frame
+    info = None
+    if kind == "cape" and row.get("cape_gif"):
+        current = current_animated_cape_frame(bytes(row["cape_gif"]))
+        if current:
+            info = _texture_info(row, kind, current[0])
+    if info is None:
+        info = _texture_info(row, kind)
     if info is None or info["digest"] != digest:
         return None
     return info["data"]
