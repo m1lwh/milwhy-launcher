@@ -3,11 +3,11 @@ package milwhy.agent;
 import java.lang.instrument.ClassFileTransformer;
 import java.security.ProtectionDomain;
 
-import org.objectweb.asm.ClassReader;
-import org.objectweb.asm.ClassVisitor;
-import org.objectweb.asm.ClassWriter;
-import org.objectweb.asm.MethodVisitor;
-import org.objectweb.asm.Opcodes;
+import milwhy.agent.shaded.org.objectweb.asm.ClassReader;
+import milwhy.agent.shaded.org.objectweb.asm.ClassVisitor;
+import milwhy.agent.shaded.org.objectweb.asm.ClassWriter;
+import milwhy.agent.shaded.org.objectweb.asm.MethodVisitor;
+import milwhy.agent.shaded.org.objectweb.asm.Opcodes;
 
 public final class MilwhyTransformer implements ClassFileTransformer {
     public MilwhyTransformer() {}

@@ -1,6 +1,6 @@
 use crate::models::account::Account;
 use serde::{Deserialize, Serialize};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -17,6 +17,8 @@ pub struct ApiUser {
     pub skin_url: Option<String>,
     #[serde(default)]
     pub skin_model: Option<String>,
+    #[serde(default)]
+    pub avatar_url: Option<String>,
     #[serde(default)]
     pub cape_url: Option<String>,
     #[serde(default)]
@@ -103,6 +105,7 @@ pub fn user_to_account(user: &ApiUser) -> Account {
         user.username.clone(),
         user.uuid.clone(),
         user.skin_url.clone(),
+        user.avatar_url.clone(),
     )
 }
 
@@ -216,7 +219,9 @@ pub fn register(api_url: &str, username: &str, password: &str) -> Result<AuthRes
             "password": password,
         }))
         .map_err(extract_error)?;
-    let auth = resp.into_json::<AuthResponse>().map_err(|e| e.to_string())?;
+    let auth = resp
+        .into_json::<AuthResponse>()
+        .map_err(|e| e.to_string())?;
     store_session(&mut session(), &auth);
     Ok(auth)
 }
@@ -231,7 +236,9 @@ pub fn login(api_url: &str, username: &str, password: &str) -> Result<AuthRespon
             "password": password,
         }))
         .map_err(extract_error)?;
-    let auth = resp.into_json::<AuthResponse>().map_err(|e| e.to_string())?;
+    let auth = resp
+        .into_json::<AuthResponse>()
+        .map_err(|e| e.to_string())?;
     store_session(&mut session(), &auth);
     Ok(auth)
 }
@@ -282,10 +289,7 @@ pub fn fetch_friends(api_url: &str) -> Result<FriendsResponse, String> {
         .map_err(|e| e.to_string())
 }
 
-pub fn send_friend_request(
-    api_url: &str,
-    username: &str,
-) -> Result<String, String> {
+pub fn send_friend_request(api_url: &str, username: &str) -> Result<String, String> {
     let url = format!("{}/friends/request", clean_base(api_url));
     let resp = authorized(api_url, |access_token| {
         ureq::post(&url)
@@ -295,7 +299,10 @@ pub fn send_friend_request(
             .send_json(serde_json::json!({ "username": username.trim() }))
     })?;
     let v: serde_json::Value = resp.into_json().map_err(|e| e.to_string())?;
-    let st = v.get("status").and_then(|s| s.as_str()).unwrap_or("pending");
+    let st = v
+        .get("status")
+        .and_then(|s| s.as_str())
+        .unwrap_or("pending");
     Ok(if st == "accepted" {
         format!("{} добавлен в друзья", username.trim())
     } else {
@@ -303,10 +310,7 @@ pub fn send_friend_request(
     })
 }
 
-pub fn accept_friend_request(
-    api_url: &str,
-    request_id: i64,
-) -> Result<(), String> {
+pub fn accept_friend_request(api_url: &str, request_id: i64) -> Result<(), String> {
     let url = format!("{}/friends/accept", clean_base(api_url));
     authorized(api_url, |access_token| {
         ureq::post(&url)
@@ -318,10 +322,7 @@ pub fn accept_friend_request(
     Ok(())
 }
 
-pub fn reject_friend_request(
-    api_url: &str,
-    request_id: i64,
-) -> Result<(), String> {
+pub fn reject_friend_request(api_url: &str, request_id: i64) -> Result<(), String> {
     let url = format!("{}/friends/reject", clean_base(api_url));
     authorized(api_url, |access_token| {
         ureq::post(&url)
@@ -343,6 +344,34 @@ pub fn delete_friend(api_url: &str, friend_id: i64) -> Result<(), String> {
             .call()
     })?;
     Ok(())
+}
+
+/// Downloads a profile image with the current Milwhy access token. The avatar
+/// endpoint can require authentication when the owner has a private profile.
+pub fn fetch_profile_image(api_url: &str, image_url: &str) -> Result<Vec<u8>, String> {
+    let base = clean_base(api_url);
+    let path = image_url
+        .strip_prefix(&base)
+        .filter(|path| path.starts_with("/users/"))
+        .ok_or_else(|| "Недопустимый адрес аватара".to_string())?;
+    let url = format!("{}{}", base, path);
+    let response = authorized(api_url, |access_token| {
+        ureq::get(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", access_token))
+            .call()
+    })?;
+    let mut bytes = Vec::new();
+    response
+        .into_reader()
+        .take(8 * 1024 * 1024 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("Не удалось загрузить аватар: {}", e))?;
+    if bytes.len() > 8 * 1024 * 1024 {
+        return Err("Файл аватара превышает 8 MB".to_string());
+    }
+    Ok(bytes)
 }
 
 pub fn update_presence(
@@ -377,8 +406,14 @@ pub fn mc_supports_quick_play(version_id: &str) -> bool {
     let mut parts = lower
         .split(|c: char| !c.is_ascii_digit())
         .filter(|s| !s.is_empty());
-    let major = parts.next().and_then(|s| s.parse::<u32>().ok()).unwrap_or(0);
-    let minor = parts.next().and_then(|s| s.parse::<u32>().ok()).unwrap_or(0);
+    let major = parts
+        .next()
+        .and_then(|s| s.parse::<u32>().ok())
+        .unwrap_or(0);
+    let minor = parts
+        .next()
+        .and_then(|s| s.parse::<u32>().ok())
+        .unwrap_or(0);
     major > 1 || (major == 1 && minor >= 20)
 }
 
@@ -524,13 +559,18 @@ mod tests {
     #[ignore]
     fn expired_access_token_is_renewed_once_for_parallel_requests() {
         let api = std::env::var("MILWHY_TEST_API").expect("MILWHY_TEST_API");
-        assert!(std::env::var("XDG_CONFIG_HOME").is_ok(), "would overwrite the real session");
+        assert!(
+            std::env::var("XDG_CONFIG_HOME").is_ok(),
+            "would overwrite the real session"
+        );
         let name = format!("t{}", std::process::id());
         register(&api, &name, "Password123").unwrap();
         for _ in 0..2 {
             std::thread::sleep(Duration::from_millis(2200));
             std::thread::scope(|scope| {
-                let calls: Vec<_> = (0..6).map(|_| scope.spawn(|| fetch_friends(&api))).collect();
+                let calls: Vec<_> = (0..6)
+                    .map(|_| scope.spawn(|| fetch_friends(&api)))
+                    .collect();
                 for c in calls {
                     c.join().unwrap().unwrap();
                 }

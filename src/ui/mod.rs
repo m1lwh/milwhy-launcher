@@ -24,7 +24,7 @@ pub fn draw_account_avatar(
     p: &Palette,
 ) {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), egui::Sense::hover());
-    let rounding = CornerRadius::same((size * 0.24) as u8);
+    let rounding = CornerRadius::same(0);
 
     let custom_key = format!("avatar:{}", username.to_lowercase());
     let custom_tex = app.custom_avatar_textures.get(&custom_key);
@@ -36,12 +36,6 @@ pub fn draw_account_avatar(
             rect,
             Rect::from_min_max(egui::Pos2::ZERO, egui::Pos2::new(1.0, 1.0)),
             Color32::WHITE,
-        );
-        ui.painter().rect_stroke(
-            rect,
-            rounding,
-            Stroke::new(1.0_f32, p.border_bright),
-            egui::StrokeKind::Inside,
         );
     } else {
         let base_col = match account_type {
@@ -64,12 +58,6 @@ pub fn draw_account_avatar(
         };
         ui.painter()
             .rect_filled(rect, rounding, base_col.gamma_multiply(0.24));
-        ui.painter().rect_stroke(
-            rect,
-            rounding,
-            Stroke::new(1.0_f32, base_col.gamma_multiply(0.65)),
-            egui::StrokeKind::Inside,
-        );
         let letter = username
             .chars()
             .next()
@@ -86,13 +74,7 @@ pub fn draw_account_avatar(
     }
 }
 
-pub fn draw_build_icon(
-    ui: &mut egui::Ui,
-    app: &MilwhyApp,
-    build_id: &str,
-    size: f32,
-    p: &Palette,
-) {
+pub fn draw_build_icon(ui: &mut egui::Ui, app: &MilwhyApp, build_id: &str, size: f32, p: &Palette) {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), egui::Sense::hover());
     paint_build_icon(ui.painter(), rect, app, build_id, p);
 }
@@ -143,11 +125,23 @@ pub fn paint_build_icon(
         let g_end = grass_rows[x];
         for y in 0..grid {
             let col = if y == 0 {
-                if (x + y) % 3 == 0 { grass_top } else { grass_mid }
+                if (x + y) % 3 == 0 {
+                    grass_top
+                } else {
+                    grass_mid
+                }
             } else if y < g_end {
-                if (x * 7 + y * 3) % 4 == 0 { grass_dark } else { grass_mid }
+                if (x * 7 + y * 3) % 4 == 0 {
+                    grass_dark
+                } else {
+                    grass_mid
+                }
             } else if y == g_end {
-                if x % 2 == 0 { dirt_dark } else { dirt_base }
+                if x % 2 == 0 {
+                    dirt_dark
+                } else {
+                    dirt_base
+                }
             } else {
                 match (x * 13 + y * 7) % 9 {
                     0 => stone_speck,
@@ -157,7 +151,10 @@ pub fn paint_build_icon(
                 }
             };
             let cell = Rect::from_min_size(
-                egui::Pos2::new(inner.left() + x as f32 * cell_w, inner.top() + y as f32 * cell_h),
+                egui::Pos2::new(
+                    inner.left() + x as f32 * cell_w,
+                    inner.top() + y as f32 * cell_h,
+                ),
                 Vec2::new(cell_w + 0.4, cell_h + 0.4),
             );
             painter.rect_filled(cell, CornerRadius::ZERO, col);

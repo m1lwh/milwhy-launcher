@@ -19,6 +19,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 /** Fetches signed Milwhy textures for player UUIDs and augments profiles. */
 public final class MilwhyHook {
@@ -29,6 +31,11 @@ public final class MilwhyHook {
     private static final Map<UUID, Entry> CACHE = new ConcurrentHashMap<>();
     private static final ExecutorService POOL = Executors.newFixedThreadPool(2, r -> {
         Thread t = new Thread(r, "MilwhyTextureFetch");
+        t.setDaemon(true);
+        return t;
+    });
+    private static final ScheduledExecutorService CAPE_POOL = Executors.newScheduledThreadPool(2, r -> {
+        Thread t = new Thread(r, "MilwhyAnimatedCape");
         t.setDaemon(true);
         return t;
     });
@@ -65,6 +72,11 @@ public final class MilwhyHook {
         volatile String textureValue;
         volatile String textureSignature;
         volatile String name;
+        volatile String remoteProfileId;
+        volatile boolean animatedCape;
+        volatile boolean animationStarted;
+        volatile String capeTextureUrl;
+        volatile long capeFrameDelayMs = 100L;
     }
 
     static boolean isMilwhy(UUID id, String name) {
@@ -520,8 +532,16 @@ public final class MilwhyHook {
         Object parsed = new JsonParser(body).parse();
         String value = null;
         String signature = null;
+        boolean animatedCape = false;
+        long frameDelayMs = 100L;
         if (parsed instanceof Map) {
-            Object props = ((Map<?, ?>) parsed).get("properties");
+            Map<?, ?> profile = (Map<?, ?>) parsed;
+            animatedCape = Boolean.TRUE.equals(profile.get("milwhyAnimatedCape"));
+            Object delay = profile.get("milwhyCapeFrameDelayMs");
+            if (delay instanceof Number) {
+                frameDelayMs = Math.max(40L, Math.min(((Number) delay).longValue(), 2_000L));
+            }
+            Object props = profile.get("properties");
             if (props instanceof List) {
                 for (Object item : (List<?>) props) {
                     if (item instanceof Map) {
@@ -541,6 +561,58 @@ public final class MilwhyHook {
         if (value != null && signature != null) {
             entry.textureValue = value;
             entry.textureSignature = signature;
+            entry.animatedCape = animatedCape;
+            entry.capeFrameDelayMs = frameDelayMs;
+            entry.capeTextureUrl = capeUrl(value);
+        }
+    }
+
+    private static String capeUrl(String encodedTextures) {
+        try {
+            String json = new String(java.util.Base64.getDecoder().decode(encodedTextures),
+                    StandardCharsets.UTF_8);
+            Object parsed = new JsonParser(json).parse();
+            if (!(parsed instanceof Map)) return null;
+            Object textures = ((Map<?, ?>) parsed).get("textures");
+            if (!(textures instanceof Map)) return null;
+            Object cape = ((Map<?, ?>) textures).get("CAPE");
+            if (!(cape instanceof Map)) return null;
+            Object url = ((Map<?, ?>) cape).get("url");
+            return url instanceof String ? (String) url : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static void startCapeAnimation(UUID id, Entry entry) {
+        if (!entry.animatedCape || entry.capeTextureUrl == null) return;
+        synchronized (entry) {
+            if (entry.animationStarted) return;
+            entry.animationStarted = true;
+        }
+        long delay = Math.max(80L, Math.min(entry.capeFrameDelayMs, 2_000L));
+        CAPE_POOL.scheduleWithFixedDelay(() -> refreshAnimatedCape(id, entry),
+                delay, delay, TimeUnit.MILLISECONDS);
+    }
+
+    private static void refreshAnimatedCape(UUID id, Entry entry) {
+        if (!entry.finished || !entry.milwhy || !entry.animatedCape) return;
+        HttpURLConnection conn = null;
+        try {
+            String clean = entry.remoteProfileId == null
+                    ? id.toString().replace("-", "") : entry.remoteProfileId;
+            conn = open("/sessionserver/session/minecraft/profile/" + clean);
+            if (conn.getResponseCode() != 200) return;
+            String oldCapeUrl = entry.capeTextureUrl;
+            parseProfile(httpRead(conn), entry);
+            if (entry.animatedCape && entry.capeTextureUrl != null
+                    && !entry.capeTextureUrl.equals(oldCapeUrl)) {
+                refreshPlayerSkin(id);
+            }
+        } catch (Throwable t) {
+            log("animated cape refresh " + id + " failed: " + t);
+        } finally {
+            if (conn != null) conn.disconnect();
         }
     }
 
@@ -589,6 +661,7 @@ public final class MilwhyHook {
         HttpURLConnection conn = null;
         try {
             String clean = id.toString().replace("-", "");
+            entry.remoteProfileId = clean;
             conn = open("/sessionserver/session/minecraft/profile/" + clean);
             int code = conn.getResponseCode();
             log("fetch " + id + " name=" + entry.name + " -> HTTP " + code);
@@ -601,6 +674,7 @@ public final class MilwhyHook {
                 if (entry.textureValue != null) {
                     refreshPlayerSkin(id);
                 }
+                startCapeAnimation(id, entry);
                 return;
             }
             if (code == 204 || code == 404) {
@@ -619,6 +693,7 @@ public final class MilwhyHook {
                 }
                 conn = open("/sessionserver/session/minecraft/profile/"
                         + resolved.replace("-", "").toLowerCase());
+                entry.remoteProfileId = resolved.replace("-", "").toLowerCase();
                 int code2 = conn.getResponseCode();
                 log("fetch by name " + entry.name + " -> " + resolved + " HTTP " + code2);
                 if (code2 == 200) {
@@ -629,6 +704,7 @@ public final class MilwhyHook {
                 if (entry.textureValue != null) {
                     refreshPlayerSkin(id);
                 }
+                startCapeAnimation(id, entry);
                 return;
             }
         } catch (Throwable t) {

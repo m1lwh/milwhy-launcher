@@ -31,6 +31,7 @@ _EXTRA_USER_COLUMNS = [
     ("cover_version", "INTEGER NOT NULL DEFAULT 0"),
     ("cover_pending_at", "INTEGER"),
     ("token_version", "INTEGER NOT NULL DEFAULT 0"),
+    ("cape_gif", "BYTEA"),
 ]
 
 
@@ -114,6 +115,7 @@ class Database:
                 cape_key TEXT,
                 cape_version INTEGER NOT NULL DEFAULT 0,
                 cape_png BYTEA,
+                cape_gif BYTEA,
                 ad_free INTEGER NOT NULL DEFAULT 0,
                 ad_free_at INTEGER,
                 profile_status TEXT NOT NULL DEFAULT '',
@@ -187,6 +189,7 @@ class Database:
             if self.is_postgres:
                 conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS skin_png BYTEA")
                 conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS cape_png BYTEA")
+                conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS cape_gif BYTEA")
                 conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS ad_free INTEGER NOT NULL DEFAULT 0")
                 conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS ad_free_at INTEGER")
                 for col, ddl in _EXTRA_USER_COLUMNS:
@@ -197,6 +200,8 @@ class Database:
                     conn.execute("ALTER TABLE users ADD COLUMN skin_png BLOB")
                 if "cape_png" not in cols:
                     conn.execute("ALTER TABLE users ADD COLUMN cape_png BLOB")
+                if "cape_gif" not in cols:
+                    conn.execute("ALTER TABLE users ADD COLUMN cape_gif BLOB")
                 if "ad_free" not in cols:
                     conn.execute("ALTER TABLE users ADD COLUMN ad_free INTEGER NOT NULL DEFAULT 0")
                 if "ad_free_at" not in cols:

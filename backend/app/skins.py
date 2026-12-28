@@ -1,8 +1,13 @@
 import io
+import functools
+import hashlib
+import time
 from PIL import Image, UnidentifiedImageError
 
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 MAX_SKIN_BYTES = 128 * 1024
+MAX_ANIMATED_CAPE_BYTES = 5 * 1024 * 1024
+MAX_ANIMATED_CAPE_FRAMES = 80
 
 
 def validate_and_sanitize_texture(data: bytes, kind: str = "skin") -> bytes:
@@ -40,6 +45,92 @@ def validate_and_sanitize_texture(data: bytes, kind: str = "skin") -> bytes:
         raise
     except Exception as exc:
         raise ValueError("Не удалось перекодировать PNG") from exc
+
+
+def validate_and_sanitize_animated_cape(data: bytes) -> tuple[bytes, bytes]:
+    """Normalize a small GIF into 64x32 frames and return (gif, first-frame PNG)."""
+    if not data:
+        raise ValueError("Пустой файл")
+    if len(data) > MAX_ANIMATED_CAPE_BYTES:
+        raise ValueError("GIF плаща превышает лимит 5 MB")
+    try:
+        with Image.open(io.BytesIO(data)) as source:
+            if source.format != "GIF":
+                raise ValueError("Для анимированного плаща нужен GIF-файл")
+            frame_count = int(getattr(source, "n_frames", 1))
+            if frame_count < 2:
+                raise ValueError("GIF плаща должен содержать хотя бы 2 кадра")
+            if frame_count > MAX_ANIMATED_CAPE_FRAMES:
+                raise ValueError(f"В GIF плаща максимум {MAX_ANIMATED_CAPE_FRAMES} кадров")
+            if source.width > 2048 or source.height > 2048:
+                raise ValueError("Размер GIF плаща не должен превышать 2048x2048")
+
+            frames: list[Image.Image] = []
+            durations: list[int] = []
+            for index in range(frame_count):
+                source.seek(index)
+                frame = source.convert("RGBA").resize((64, 32), Image.Resampling.LANCZOS)
+                frames.append(frame)
+                duration = int(source.info.get("duration", 100) or 100)
+                durations.append(max(40, min(duration, 2000)))
+
+            gif = io.BytesIO()
+            frames[0].save(
+                gif,
+                format="GIF",
+                save_all=True,
+                append_images=frames[1:],
+                duration=durations,
+                loop=0,
+                disposal=2,
+                optimize=True,
+            )
+            first = io.BytesIO()
+            frames[0].save(first, format="PNG", optimize=True)
+            return gif.getvalue(), first.getvalue()
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError("Повреждённый GIF плаща") from exc
+
+
+@functools.lru_cache(maxsize=128)
+def _cape_frames(data: bytes) -> tuple[tuple[bytes, ...], tuple[int, ...]]:
+    frames: list[bytes] = []
+    durations: list[int] = []
+    with Image.open(io.BytesIO(data)) as source:
+        if source.format != "GIF":
+            return (), ()
+        for index in range(int(getattr(source, "n_frames", 1))):
+            source.seek(index)
+            frame = source.convert("RGBA").resize((64, 32), Image.Resampling.LANCZOS)
+            out = io.BytesIO()
+            frame.save(out, format="PNG", optimize=True)
+            frames.append(out.getvalue())
+            durations.append(max(40, min(int(source.info.get("duration", 100) or 100), 2000)))
+    return tuple(frames), tuple(durations)
+
+
+def current_animated_cape_frame(data: bytes, at_ms: int | None = None) -> tuple[bytes, int] | None:
+    frames, durations = _cape_frames(bytes(data))
+    if not frames or not durations:
+        return None
+    total = sum(durations)
+    point = int(time.time() * 1000) if at_ms is None else at_ms
+    position = point % total
+    for frame, duration in zip(frames, durations):
+        if position < duration:
+            return frame, duration
+        position -= duration
+    return frames[-1], durations[-1]
+
+
+def animated_cape_frame_by_digest(data: bytes, digest: str) -> bytes | None:
+    frames, _ = _cape_frames(bytes(data))
+    for frame in frames:
+        if hashlib.sha1(frame).hexdigest() == digest:
+            return frame
+    return None
 
 
 MAX_PROFILE_IMAGE_BYTES = 4 * 1024 * 1024

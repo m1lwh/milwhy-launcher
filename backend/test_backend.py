@@ -4,6 +4,7 @@ import io
 import json
 import os
 import tempfile
+from urllib.parse import urlparse
 
 from PIL import Image
 
@@ -15,6 +16,7 @@ os.environ["COOKIE_SECURE"] = "false"
 
 from fastapi.testclient import TestClient
 from app.main import app
+from app.skins import current_animated_cape_frame, validate_and_sanitize_animated_cape
 
 
 def make_image(w: int, h: int, fmt: str = "PNG", color=(31, 145, 90, 255)) -> bytes:
@@ -31,11 +33,24 @@ def make_png(w: int, h: int) -> bytes:
     return make_image(w, h)
 
 
+def make_animated_gif() -> bytes:
+    first = Image.new("RGBA", (64, 32), (220, 40, 40, 255))
+    second = Image.new("RGBA", (64, 32), (40, 70, 220, 255))
+    buf = io.BytesIO()
+    first.save(buf, format="GIF", save_all=True, append_images=[second], duration=[100, 100], loop=0)
+    return buf.getvalue()
+
+
 def auth(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
 def main() -> None:
+    sanitized_gif, _ = validate_and_sanitize_animated_cape(make_animated_gif())
+    first_frame, _ = current_animated_cape_frame(sanitized_gif, at_ms=0)
+    second_frame, _ = current_animated_cape_frame(sanitized_gif, at_ms=100)
+    assert first_frame != second_frame
+
     with TestClient(app) as client:
         r = client.get("/health")
         assert r.status_code == 200 and r.json()["db"] == "connected", r.text
@@ -138,6 +153,27 @@ def main() -> None:
         r_tex = client.get("/users/alice_01/textures")
         assert r_tex.status_code == 200 and r_tex.json()["skin_model"] == "slim", r_tex.text
 
+        # Animated GIF capes are stored and exposed as time-varying signed textures.
+        r_gif_cape = client.post(
+            "/me/skin",
+            headers=auth(ta),
+            files={"file": ("cape.gif", make_animated_gif(), "image/gif")},
+            data={"kind": "cape_gif"},
+        )
+        assert r_gif_cape.status_code == 200, r_gif_cape.text
+        assert r_gif_cape.json()["cape_animation_url"], r_gif_cape.text
+        gif_url = r_gif_cape.json()["cape_animation_url"]
+        gif_path = urlparse(gif_url).path
+        r_gif_asset = client.get(gif_path, headers=auth(ta))
+        assert r_gif_asset.status_code == 200 and r_gif_asset.headers["content-type"].startswith("image/gif")
+        profile = client.get(f"/sessionserver/session/minecraft/profile/{r_gif_cape.json()['uuid']}")
+        assert profile.status_code == 200 and profile.json()["milwhyAnimatedCape"] is True, profile.text
+        texture_value = base64.b64decode(profile.json()["properties"][0]["value"]).decode()
+        cape_url = json.loads(texture_value)["textures"]["CAPE"]["url"]
+        cape_path = urlparse(cape_url).path
+        r_cape_frame = client.get(cape_path)
+        assert r_cape_frame.status_code == 200 and r_cape_frame.headers["content-type"].startswith("image/png")
+
         # Profile fields and validation
         r_bad_vis = client.patch(
             "/me/profile", headers=auth(ta), json={"profile_visibility": "everyone"}
@@ -236,6 +272,8 @@ def main() -> None:
         assert self_prof["is_private"] is False, self_prof
         assert client.get("/users/Alice_01/cover").status_code == 404
         assert client.get("/users/Alice_01/cover", headers=auth(ta)).status_code == 200
+        assert client.get(gif_path).status_code == 404
+        assert client.get(gif_path, headers=auth(ta)).status_code == 200
 
         # Friend request -> accept -> list
         r_fr = client.post(

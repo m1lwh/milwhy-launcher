@@ -21,7 +21,8 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                 draw_card_frame(p).show(&mut cols[0], |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
-                        let (ir, _) = ui.allocate_exact_size(Vec2::splat(28.0), egui::Sense::hover());
+                        let (ir, _) =
+                            ui.allocate_exact_size(Vec2::splat(28.0), egui::Sense::hover());
                         ui.painter().rect_filled(
                             ir,
                             CornerRadius::same(8),
@@ -205,18 +206,9 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                         ui.horizontal(|ui| {
                             let (ir, _) =
                                 ui.allocate_exact_size(Vec2::splat(28.0), egui::Sense::hover());
-                            ui.painter().rect_filled(
-                                ir,
-                                CornerRadius::same(8),
-                                p.surface,
-                            );
-                            icons::draw(
-                                ui.painter(),
-                                ir.shrink(6.0),
-                                Icon::Microsoft,
-                                p.text,
-                                1.6,
-                            );
+                            ui.painter()
+                                .rect_filled(ir, CornerRadius::same(8), p.surface);
+                            icons::draw(ui.painter(), ir.shrink(6.0), Icon::Microsoft, p.text, 1.6);
                             ui.label(
                                 egui::RichText::new("Microsoft")
                                     .font(bold_font(14.0))
@@ -225,7 +217,7 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                         });
                         ui.add_space(10.0);
 
-                        let ms_ready = !app.cfg.ms_client_id.trim().is_empty();
+                        let _ms_ready = !app.cfg.ms_client_id.trim().is_empty();
                         ui.horizontal(|ui| {
                             if action_button(
                                 ui,
@@ -240,8 +232,9 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                                 blend(p.info, egui::Color32::WHITE, 0.14),
                                 egui::Color32::from_rgb(8, 18, 30),
                                 None,
-                                !app.ms_busy,
+                                false,
                             )
+                            .on_hover_text("Вход через Microsoft временно недоступен")
                             .clicked()
                             {
                                 app.start_microsoft_browser_login();
@@ -303,7 +296,7 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                             }
                         }
 
-                        let _ = ms_ready;
+                        let _ = _ms_ready;
                     });
                 });
 
@@ -311,7 +304,9 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                 let top = cols[0].min_rect().bottom() + 12.0;
                 let side = cols[1].min_rect().bottom() - top;
                 if side >= 80.0 {
-                    let tex = app.kitten_tex.get_or_insert_with(|| load_kitten(cols[0].ctx()));
+                    let tex = app
+                        .kitten_tex
+                        .get_or_insert_with(|| load_kitten(cols[0].ctx()));
                     let rect = egui::Rect::from_center_size(
                         egui::pos2(cols[0].min_rect().center().x, top + side / 2.0),
                         Vec2::splat(side),
@@ -443,10 +438,22 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                             None,
                             "Вход",
                             Vec2::new(90.0, 28.0),
-                            if !app.milwhy_register_mode { p.accent } else { p.surface },
+                            if !app.milwhy_register_mode {
+                                p.accent
+                            } else {
+                                p.surface
+                            },
                             p.card_hover,
-                            if !app.milwhy_register_mode { p.accent_text } else { p.text_muted },
-                            if !app.milwhy_register_mode { None } else { Some(p.border) },
+                            if !app.milwhy_register_mode {
+                                p.accent_text
+                            } else {
+                                p.text_muted
+                            },
+                            if !app.milwhy_register_mode {
+                                None
+                            } else {
+                                Some(p.border)
+                            },
                             true,
                         )
                         .clicked()
@@ -458,10 +465,22 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                             None,
                             "Регистрация",
                             Vec2::new(118.0, 28.0),
-                            if app.milwhy_register_mode { p.accent } else { p.surface },
+                            if app.milwhy_register_mode {
+                                p.accent
+                            } else {
+                                p.surface
+                            },
                             p.card_hover,
-                            if app.milwhy_register_mode { p.accent_text } else { p.text_muted },
-                            if app.milwhy_register_mode { None } else { Some(p.border) },
+                            if app.milwhy_register_mode {
+                                p.accent_text
+                            } else {
+                                p.text_muted
+                            },
+                            if app.milwhy_register_mode {
+                                None
+                            } else {
+                                Some(p.border)
+                            },
                             true,
                         )
                         .clicked()
@@ -575,7 +594,9 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                                             AccountType::Offline => Icon::Offline,
                                         };
                                         let brand_col = match acc.account_type {
-                                            AccountType::ElyBy => egui::Color32::from_rgb(26, 179, 148),
+                                            AccountType::ElyBy => {
+                                                egui::Color32::from_rgb(26, 179, 148)
+                                            }
                                             AccountType::Microsoft => p.info,
                                             AccountType::Milwhy => p.accent,
                                             AccountType::Offline => p.text_muted,
@@ -586,7 +607,9 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                                                 .font(bold_font(14.5))
                                                 .color(p.text),
                                         );
-                                        if acc.account_type == AccountType::Offline && acc.use_ely_skin {
+                                        if acc.account_type == AccountType::Offline
+                                            && acc.use_ely_skin
+                                        {
                                             let (er, _) = ui.allocate_exact_size(
                                                 Vec2::splat(14.0),
                                                 egui::Sense::hover(),
@@ -609,9 +632,7 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                                         }
                                     });
                                     ui.label(
-                                        egui::RichText::new(&acc.uuid)
-                                            .size(10.5)
-                                            .color(p.text_dim),
+                                        egui::RichText::new(&acc.uuid).size(10.5).color(p.text_dim),
                                     );
                                 });
 
@@ -646,7 +667,8 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                                                 )
                                                 .clicked()
                                             {
-                                                clear_photo_id = Some((acc.id.clone(), acc.username.clone()));
+                                                clear_photo_id =
+                                                    Some((acc.id.clone(), acc.username.clone()));
                                             }
                                             if icon_button(
                                                 ui,
@@ -660,7 +682,8 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                                             )
                                             .clicked()
                                             {
-                                                pick_photo_acc = Some((acc.id.clone(), acc.username.clone()));
+                                                pick_photo_acc =
+                                                    Some((acc.id.clone(), acc.username.clone()));
                                             }
                                             if icon_button(
                                                 ui,

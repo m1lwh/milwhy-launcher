@@ -23,6 +23,8 @@ pub struct Account {
     #[serde(default)]
     pub skin_url: Option<String>,
     #[serde(default)]
+    pub avatar_url: Option<String>,
+    #[serde(default)]
     pub added_at: String,
     #[serde(default)]
     pub email: Option<String>,
@@ -47,6 +49,7 @@ impl Account {
             } else {
                 None
             },
+            avatar_url: None,
             added_at: chrono::Local::now().format("%Y-%m-%d %H:%M").to_string(),
             email: None,
             use_ely_skin,
@@ -63,10 +66,8 @@ impl Account {
     ) -> Self {
         Self {
             id: format!("ely:{}", uuid),
-            skin_url: Some(format!(
-                "http://skinsystem.ely.by/skins/{}.png",
-                username
-            )),
+            skin_url: Some(format!("http://skinsystem.ely.by/skins/{}.png", username)),
+            avatar_url: None,
             username,
             uuid,
             account_type: AccountType::ElyBy,
@@ -79,7 +80,12 @@ impl Account {
         }
     }
 
-    pub fn new_milwhy(username: String, uuid: String, skin_url: Option<String>) -> Self {
+    pub fn new_milwhy(
+        username: String,
+        uuid: String,
+        skin_url: Option<String>,
+        avatar_url: Option<String>,
+    ) -> Self {
         Self {
             id: format!("milwhy:{}", uuid),
             username,
@@ -88,6 +94,7 @@ impl Account {
             access_token: None,
             client_token: None,
             skin_url,
+            avatar_url,
             added_at: chrono::Local::now().format("%Y-%m-%d %H:%M").to_string(),
             email: None,
             use_ely_skin: false,
