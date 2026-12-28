@@ -18,7 +18,7 @@ from fastapi import (
 )
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response as RawResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .config import settings
 from .db import db
@@ -69,20 +69,22 @@ async def security_headers(request: Request, call_next):
     resp.headers["X-Frame-Options"] = "DENY"
     resp.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     resp.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
+    if settings.cookie_secure:
+        resp.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return resp
 
 
 class AuthBody(BaseModel):
-    username: str
-    password: str
+    username: str = Field(min_length=1, max_length=64)
+    password: str = Field(min_length=1, max_length=256)
 
 
 class RefreshBody(BaseModel):
-    refresh_token: str | None = None
+    refresh_token: str | None = Field(default=None, max_length=512)
 
 
 class FriendRequestBody(BaseModel):
-    username: str
+    username: str = Field(min_length=1, max_length=64)
 
 
 class FriendActionBody(BaseModel):
@@ -91,9 +93,15 @@ class FriendActionBody(BaseModel):
 
 
 def _client_ip(request: Request) -> str:
+    # Use the right-most proxy hop, never the client-controlled left-most value.
     fwd = request.headers.get("x-forwarded-for")
     if fwd:
-        return fwd.split(",")[0].strip()
+        parts = [p.strip() for p in fwd.split(",") if p.strip()]
+        if parts:
+            return parts[-1][:64]
+    cf = request.headers.get("cf-connecting-ip")
+    if cf and cf.strip():
+        return cf.strip()[:64]
     return request.client.host if request.client else "unknown"
 
 
