@@ -1,4 +1,4 @@
-use crate::app::{MilwhyApp, Page};
+use crate::app::{MilwhyApp, Page, ToastKind};
 use crate::i18n::Strings;
 use crate::models::account::AccountType;
 use crate::models::config::{Language, ThemeKind};
@@ -113,26 +113,50 @@ pub fn show(app: &mut MilwhyApp, ctx: &egui::Context, p: &Palette, s: &Strings) 
                         Stroke::new(1.0_f32, blend(p.border, p.border_bright, ht)),
                         egui::StrokeKind::Inside,
                     );
-                    let swatch_col = match app.cfg.theme {
-                        ThemeKind::ObsidianDark => egui::Color32::BLACK,
-                        ThemeKind::LightFrost => egui::Color32::WHITE,
-                        _ => p.accent,
+                    let swatch_col = if app.cfg.custom_theme.enabled {
+                        p.accent
+                    } else {
+                        match app.cfg.theme {
+                            ThemeKind::ObsidianDark => egui::Color32::BLACK,
+                            ThemeKind::LightFrost => egui::Color32::WHITE,
+                            _ => p.accent,
+                        }
                     };
-                    ui.painter().circle_filled(t_rect.center(), 6.0, swatch_col);
+                    if app.cfg.custom_theme.enabled && app.cfg.custom_theme.use_gradient {
+                        let cols = app.cfg.custom_theme.active_colors();
+                        for i in 0..3 {
+                            let c = crate::theme::sample_gradient(&cols, i as f64 / 3.0);
+                            let off = (i as f32 - 1.0) * 3.6;
+                            ui.painter().circle_filled(
+                                t_rect.center() + Vec2::new(off, 0.0),
+                                3.0,
+                                egui::Color32::from_rgb(c[0], c[1], c[2]),
+                            );
+                        }
+                    } else {
+                        ui.painter().circle_filled(t_rect.center(), 6.0, swatch_col);
+                    }
                     ui.painter().circle_stroke(
                         t_rect.center(),
                         6.0,
                         Stroke::new(1.0_f32, p.border_bright),
                     );
-                    if t_resp
-                        .on_hover_text(app.cfg.theme.label(app.cfg.language))
-                        .clicked()
-                    {
-                        let idx = ThemeKind::ALL
-                            .iter()
-                            .position(|t| *t == app.cfg.theme)
-                            .unwrap_or(0);
-                        app.cfg.theme = ThemeKind::ALL[(idx + 1) % ThemeKind::ALL.len()];
+                    let theme_tip = if app.cfg.custom_theme.enabled {
+                        "Своя тема (клик: выключить и переключить пресет)".to_string()
+                    } else {
+                        app.cfg.theme.label(app.cfg.language).to_string()
+                    };
+                    if t_resp.on_hover_text(theme_tip).clicked() {
+                        if app.cfg.custom_theme.enabled {
+                            app.cfg.custom_theme.enabled = false;
+                            app.toast("Своя тема отключена", ToastKind::Info);
+                        } else {
+                            let idx = ThemeKind::ALL
+                                .iter()
+                                .position(|t| *t == app.cfg.theme)
+                                .unwrap_or(0);
+                            app.cfg.theme = ThemeKind::ALL[(idx + 1) % ThemeKind::ALL.len()];
+                        }
                         app.save_cfg();
                     }
 

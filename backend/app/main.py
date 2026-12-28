@@ -1,3 +1,4 @@
+import base64
 import json
 import time
 from contextlib import asynccontextmanager
@@ -34,7 +35,11 @@ from .security import (
     validate_username,
     verify_password,
 )
-from .skins import validate_and_sanitize_texture
+from .skins import (
+    MAX_PROFILE_IMAGE_BYTES,
+    validate_and_sanitize_profile_image,
+    validate_and_sanitize_texture,
+)
 from .steve import build_steve_png
 from .storage import storage
 from .ws import presence_hub
@@ -57,7 +62,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
 )
 
@@ -90,6 +95,18 @@ class FriendRequestBody(BaseModel):
 class FriendActionBody(BaseModel):
     request_id: int | None = None
     id: int | None = None
+
+
+class ChangePasswordBody(BaseModel):
+    current_password: str = Field(min_length=1, max_length=256)
+    new_password: str = Field(min_length=1, max_length=256)
+
+
+class ProfileUpdateBody(BaseModel):
+    status: str | None = Field(default=None, max_length=120)
+    bio: str | None = Field(default=None, max_length=500)
+    profile_visibility: str | None = Field(default=None, max_length=16)
+    allow_friend_requests: bool | None = None
 
 
 def _client_ip(request: Request) -> str:
@@ -135,6 +152,18 @@ def _is_admin_user(row: dict[str, Any]) -> bool:
     return str(row.get("username_lower") or "").lower() == settings.admin_username
 
 
+def _avatar_url(row: dict[str, Any]) -> str | None:
+    if int(row.get("avatar_version") or 0) <= 0:
+        return None
+    return f"{settings.public_base_url}/users/{row['uuid']}/avatar?v={int(row['avatar_version'])}"
+
+
+def _cover_url(row: dict[str, Any]) -> str | None:
+    if int(row.get("cover_version") or 0) <= 0:
+        return None
+    return f"{settings.public_base_url}/users/{row['uuid']}/cover?v={int(row['cover_version'])}"
+
+
 def _public_user(row: dict[str, Any]) -> dict[str, Any]:
     skin_url = storage.public_url(row.get("skin_key"), int(row.get("skin_version") or 0))
     return {
@@ -148,6 +177,51 @@ def _public_user(row: dict[str, Any]) -> dict[str, Any]:
         "is_admin": _is_admin_user(row),
         "created_at": row["created_at"],
     }
+
+
+def _me_response(row: dict[str, Any]) -> dict[str, Any]:
+    data = _public_user(row)
+    data.update(
+        profile_status=row.get("profile_status") or "",
+        profile_bio=row.get("profile_bio") or "",
+        profile_visibility=row.get("profile_visibility") or "public",
+        allow_friend_requests=bool(row.get("allow_friend_requests", 1)),
+        avatar_url=_avatar_url(row),
+        cover_url=_cover_url(row),
+        avatar_status=row.get("avatar_status") or "",
+        cover_status=row.get("cover_status") or "",
+    )
+    return data
+
+
+def _find_user(uuid_or_name: str) -> dict[str, Any] | None:
+    val = uuid_or_name.strip()
+    if not val:
+        return None
+    return db.query_one(
+        "SELECT * FROM users WHERE uuid = %s OR username_lower = %s",
+        (val.replace("-", ""), val.lower()),
+    )
+
+
+def _friendship_row(uid: int, other_id: int) -> dict[str, Any] | None:
+    return db.query_one(
+        """
+        SELECT * FROM friendships
+        WHERE (requester_id = %s AND target_id = %s)
+           OR (requester_id = %s AND target_id = %s)
+        """,
+        (uid, other_id, other_id, uid),
+    )
+
+
+def _relationship(uid: int, other_id: int) -> str:
+    row = _friendship_row(uid, other_id)
+    if not row:
+        return "none"
+    if row["status"] == "accepted":
+        return "friends"
+    return "outgoing" if int(row["requester_id"]) == uid else "incoming"
 
 
 def _issue_session(response: Response, user: dict[str, Any], family_id: str | None = None) -> dict[str, Any]:
@@ -165,14 +239,16 @@ def _issue_session(response: Response, user: dict[str, Any], family_id: str | No
         """,
         (user["id"], fam, token_hash, expires_at, now),
     )
-    access = create_access_token(int(user["id"]), user["uuid"], user["username"])
+    access = create_access_token(
+        int(user["id"]), user["uuid"], user["username"], int(user.get("token_version") or 0)
+    )
     _set_refresh_cookie(response, raw_refresh)
     return {
         "access_token": access,
         "refresh_token": raw_refresh,
         "token_type": "bearer",
         "expires_in": settings.access_token_ttl_sec,
-        "user": _public_user(user),
+        "user": _me_response(user),
     }
 
 
@@ -187,13 +263,50 @@ def current_user(authorization: str | None = Header(default=None)) -> dict[str, 
     row = db.query_one("SELECT * FROM users WHERE id = %s", (user_id,))
     if not row:
         raise HTTPException(status_code=401, detail="Пользователь не найден")
+    if int(payload.get("tv", 0)) != int(row.get("token_version") or 0):
+        raise HTTPException(status_code=401, detail="Сессия устарела, войдите снова")
     return row
+
+
+def optional_user(authorization: str | None = Header(default=None)) -> dict[str, Any] | None:
+    if not authorization or not authorization.lower().startswith("bearer "):
+        return None
+    try:
+        return current_user(authorization)
+    except HTTPException:
+        return None
 
 
 def require_admin(user: dict[str, Any] = Depends(current_user)) -> dict[str, Any]:
     if not _is_admin_user(user):
         raise HTTPException(status_code=403, detail="Доступ только для администратора")
     return user
+
+
+def _cookie_origin_ok(request: Request) -> bool:
+    """Reject cross-site browser requests that rely only on the refresh cookie."""
+    origin = (request.headers.get("origin") or "").strip().rstrip("/")
+    if not origin:
+        return True
+    return origin in settings.cors_origins
+
+
+def _profile_visibility(row: dict[str, Any]) -> str:
+    vis = (row.get("profile_visibility") or "public").strip().lower()
+    return vis if vis in ("public", "friends", "private") else "public"
+
+
+def _can_view_profile(row: dict[str, Any], viewer: dict[str, Any] | None) -> bool:
+    vis = _profile_visibility(row)
+    if vis == "public":
+        return True
+    if viewer is None:
+        return False
+    if int(viewer["id"]) == int(row["id"]):
+        return True
+    if vis == "friends":
+        return _relationship(int(viewer["id"]), int(row["id"])) == "friends"
+    return False
 
 
 @app.get("/health")
@@ -266,9 +379,12 @@ def refresh_token(
     if not rate_limiter.allow(f"refresh:ip:{ip}", 30, 300):
         raise HTTPException(status_code=429, detail="Слишком много запросов обновления токена")
 
-    raw = (body.refresh_token if body else None) or request.cookies.get(REFRESH_COOKIE)
+    body_token = body.refresh_token if body else None
+    raw = body_token or request.cookies.get(REFRESH_COOKIE)
     if not raw:
         raise HTTPException(status_code=401, detail="Отсутствует refresh_token")
+    if not body_token and not _cookie_origin_ok(request):
+        raise HTTPException(status_code=403, detail="Запрос с недопустимого источника")
 
     now = int(time.time())
     th = hash_refresh_token(raw)
@@ -302,7 +418,10 @@ def logout(
     response: Response,
     body: RefreshBody | None = None,
 ) -> dict[str, Any]:
-    raw = (body.refresh_token if body else None) or request.cookies.get(REFRESH_COOKIE)
+    body_token = body.refresh_token if body else None
+    raw = body_token or request.cookies.get(REFRESH_COOKIE)
+    if not body_token and raw and not _cookie_origin_ok(request):
+        raise HTTPException(status_code=403, detail="Запрос с недопустимого источника")
     if raw:
         now = int(time.time())
         db.execute(
@@ -313,9 +432,138 @@ def logout(
     return {"ok": True}
 
 
+@app.post("/auth/change-password")
+def change_password(
+    body: ChangePasswordBody,
+    request: Request,
+    response: Response,
+    user: dict[str, Any] = Depends(current_user),
+) -> dict[str, Any]:
+    uid = int(user["id"])
+    ip = _client_ip(request)
+    if not rate_limiter.allow(f"pw:u:{uid}", 5, 300) or not rate_limiter.allow(f"pw:ip:{ip}", 15, 300):
+        raise HTTPException(status_code=429, detail="Слишком много попыток, повторите позже")
+    if not verify_password(body.current_password, user["password_hash"]):
+        raise HTTPException(status_code=400, detail="Текущий пароль неверный")
+    err = validate_password(body.new_password)
+    if err:
+        raise HTTPException(status_code=400, detail=err)
+    if verify_password(body.new_password, user["password_hash"]):
+        raise HTTPException(status_code=400, detail="Новый пароль должен отличаться от текущего")
+    now = int(time.time())
+    new_hash = hash_password(body.new_password)
+    db.execute(
+        "UPDATE users SET password_hash = %s, token_version = token_version + 1 WHERE id = %s",
+        (new_hash, uid),
+    )
+    db.execute(
+        "UPDATE refresh_tokens SET revoked_at = %s WHERE user_id = %s AND revoked_at IS NULL",
+        (now, uid),
+    )
+    updated = db.query_one("SELECT * FROM users WHERE id = %s", (uid,))
+    assert updated is not None
+    return _issue_session(response, updated)
+
+
 @app.get("/me")
 def get_me(user: dict[str, Any] = Depends(current_user)) -> dict[str, Any]:
-    return _public_user(user)
+    return _me_response(user)
+
+
+@app.get("/me/profile")
+def get_my_profile(user: dict[str, Any] = Depends(current_user)) -> dict[str, Any]:
+    return _me_response(user)
+
+
+@app.patch("/me/profile")
+def update_my_profile(
+    body: ProfileUpdateBody,
+    user: dict[str, Any] = Depends(current_user),
+) -> dict[str, Any]:
+    uid = int(user["id"])
+    sets: list[str] = []
+    params: list[Any] = []
+    if body.status is not None:
+        clean = "".join(ch for ch in body.status.strip() if ch == "\n" or ord(ch) >= 32)[:120]
+        sets.append("profile_status = %s")
+        params.append(clean)
+    if body.bio is not None:
+        clean = "".join(ch for ch in body.bio.strip() if ch in "\n\t" or ord(ch) >= 32)[:500]
+        sets.append("profile_bio = %s")
+        params.append(clean)
+    if body.profile_visibility is not None:
+        vis = body.profile_visibility.strip().lower()
+        if vis not in ("public", "friends", "private"):
+            raise HTTPException(
+                status_code=400,
+                detail="Видимость должна быть public, friends или private",
+            )
+        sets.append("profile_visibility = %s")
+        params.append(vis)
+    if body.allow_friend_requests is not None:
+        sets.append("allow_friend_requests = %s")
+        params.append(1 if body.allow_friend_requests else 0)
+    if sets:
+        params.append(uid)
+        db.execute(f"UPDATE users SET {', '.join(sets)} WHERE id = %s", tuple(params))
+    updated = db.query_one("SELECT * FROM users WHERE id = %s", (uid,))
+    assert updated is not None
+    return _me_response(updated)
+
+
+async def _upload_profile_media(
+    file: UploadFile,
+    kind: str,
+    user: dict[str, Any],
+) -> dict[str, Any]:
+    uid = int(user["id"])
+    if not rate_limiter.allow(f"media:u:{uid}", 12, 300):
+        raise HTTPException(status_code=429, detail="Слишком много загрузок, повторите позже")
+    raw = await file.read(MAX_PROFILE_IMAGE_BYTES + 1)
+    if len(raw) > MAX_PROFILE_IMAGE_BYTES:
+        raise HTTPException(status_code=400, detail="Файл превышает лимит 4 MB")
+    try:
+        cleaned, _mime = validate_and_sanitize_profile_image(raw, kind=kind)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    now = int(time.time())
+    if kind == "avatar":
+        db.execute(
+            """
+            UPDATE users
+            SET avatar_pending_png = %s, avatar_status = 'pending', avatar_pending_at = %s
+            WHERE id = %s
+            """,
+            (cleaned, now, uid),
+        )
+    else:
+        db.execute(
+            """
+            UPDATE users
+            SET cover_pending_png = %s, cover_status = 'pending', cover_pending_at = %s
+            WHERE id = %s
+            """,
+            (cleaned, now, uid),
+        )
+    updated = db.query_one("SELECT * FROM users WHERE id = %s", (uid,))
+    assert updated is not None
+    return _me_response(updated)
+
+
+@app.post("/me/profile/avatar")
+async def upload_profile_avatar(
+    file: UploadFile = File(...),
+    user: dict[str, Any] = Depends(current_user),
+) -> dict[str, Any]:
+    return await _upload_profile_media(file, "avatar", user)
+
+
+@app.post("/me/profile/cover")
+async def upload_profile_cover(
+    file: UploadFile = File(...),
+    user: dict[str, Any] = Depends(current_user),
+) -> dict[str, Any]:
+    return await _upload_profile_media(file, "cover", user)
 
 
 @app.post("/me/skin")
@@ -366,7 +614,7 @@ async def upload_skin(
 
     updated = db.query_one("SELECT * FROM users WHERE id = %s", (user["id"],))
     assert updated is not None
-    return _public_user(updated)
+    return _me_response(updated)
 
 
 @app.get("/skins/default/steve.png")
@@ -418,6 +666,191 @@ def user_textures(uuid_or_name: str) -> dict[str, Any]:
     }
 
 
+@app.get("/users/{uuid_or_name}/profile")
+def public_profile(
+    uuid_or_name: str,
+    viewer: dict[str, Any] | None = Depends(optional_user),
+) -> dict[str, Any]:
+    row = _find_user(uuid_or_name)
+    if not row:
+        raise HTTPException(status_code=404, detail="Пользователь не найден")
+    viewer_id = int(viewer["id"]) if viewer else 0
+    is_self = bool(viewer and viewer_id == int(row["id"]))
+    relationship = _relationship(viewer_id, int(row["id"])) if viewer_id and not is_self else "none"
+    is_friend = relationship == "friends"
+    visibility = _profile_visibility(row)
+    allow_requests = bool(row.get("allow_friend_requests", 1))
+    base = {
+        "username": row["username"],
+        "uuid": row["uuid"],
+        "is_admin": _is_admin_user(row),
+        "profile_visibility": visibility,
+        "is_self": is_self,
+        "is_friend": is_friend,
+        "relationship": relationship,
+        "can_send_friend_request": bool(allow_requests and not is_self and relationship == "none"),
+        "allow_friend_requests": allow_requests,
+    }
+    if not _can_view_profile(row, viewer):
+        base["is_private"] = True
+        base["skin_url"] = _public_user(row)["skin_url"]
+        return base
+    data = _public_user(row)
+    data.update(base)
+    data.update(
+        is_private=False,
+        profile_status=row.get("profile_status") or "",
+        profile_bio=row.get("profile_bio") or "",
+        avatar_url=_avatar_url(row),
+        cover_url=_cover_url(row),
+    )
+    return data
+
+
+@app.get("/users/{uuid_or_name}/avatar")
+def profile_avatar(
+    uuid_or_name: str,
+    authorization: str | None = Header(default=None),
+) -> RawResponse:
+    return _serve_profile_media(uuid_or_name, "avatar", authorization)
+
+
+@app.get("/users/{uuid_or_name}/cover")
+def profile_cover(
+    uuid_or_name: str,
+    authorization: str | None = Header(default=None),
+) -> RawResponse:
+    return _serve_profile_media(uuid_or_name, "cover", authorization)
+
+
+def _serve_profile_media(
+    uuid_or_name: str, kind: str, authorization: str | None
+) -> RawResponse:
+    row = _find_user(uuid_or_name)
+    if not row:
+        raise HTTPException(status_code=404, detail="Not found")
+    restricted = _profile_visibility(row) != "public"
+    if restricted:
+        viewer = None
+        if authorization and authorization.lower().startswith("bearer "):
+            try:
+                viewer = current_user(authorization)
+            except HTTPException:
+                viewer = None
+        if not _can_view_profile(row, viewer):
+            raise HTTPException(status_code=404, detail="Not found")
+    data = row.get("avatar_png" if kind == "avatar" else "cover_png")
+    if not data:
+        raise HTTPException(status_code=404, detail="Not found")
+    headers = (
+        {"Cache-Control": "private, max-age=3600"}
+        if restricted
+        else {"Cache-Control": "public, max-age=31536000, immutable"}
+    )
+    return RawResponse(
+        content=bytes(data),
+        media_type="image/png" if kind == "avatar" else "image/jpeg",
+        headers=headers,
+    )
+
+
+@app.get("/admin/moderation")
+def admin_moderation_list(_admin: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
+    rows = db.query_all(
+        """
+        SELECT id, uuid, username, avatar_status, cover_status,
+               avatar_pending_png, cover_pending_png,
+               avatar_pending_at, cover_pending_at
+        FROM users
+        WHERE avatar_status = 'pending' OR cover_status = 'pending'
+        """
+    )
+    items: list[dict[str, Any]] = []
+    for row in rows:
+        for kind, status_col, col, at_col, mime in (
+            ("avatar", "avatar_status", "avatar_pending_png", "avatar_pending_at", "image/png"),
+            ("cover", "cover_status", "cover_pending_png", "cover_pending_at", "image/jpeg"),
+        ):
+            if (row.get(status_col) or "") != "pending":
+                continue
+            data = row.get(col)
+            if not data:
+                continue
+            preview = f"data:{mime};base64," + base64.b64encode(bytes(data)).decode("ascii")
+            items.append(
+                {
+                    "user_id": row["id"],
+                    "username": row["username"],
+                    "uuid": row["uuid"],
+                    "kind": kind,
+                    "uploaded_at": row.get(at_col),
+                    "preview": preview,
+                }
+            )
+    items.sort(key=lambda x: int(x.get("uploaded_at") or 0), reverse=True)
+    return {"items": items}
+
+
+@app.post("/admin/moderation/{user_id}/{kind}/approve")
+def admin_moderation_approve(
+    user_id: int,
+    kind: str,
+    _admin: dict[str, Any] = Depends(require_admin),
+) -> dict[str, Any]:
+    return _moderation_decide(user_id, kind, approve=True)
+
+
+@app.post("/admin/moderation/{user_id}/{kind}/reject")
+def admin_moderation_reject(
+    user_id: int,
+    kind: str,
+    _admin: dict[str, Any] = Depends(require_admin),
+) -> dict[str, Any]:
+    return _moderation_decide(user_id, kind, approve=False)
+
+
+def _moderation_decide(user_id: int, kind: str, approve: bool) -> dict[str, Any]:
+    if kind == "avatar":
+        approved_col, pending_col, status_col, version_col, at_col = (
+            "avatar_png", "avatar_pending_png", "avatar_status", "avatar_version", "avatar_pending_at"
+        )
+    elif kind == "cover":
+        approved_col, pending_col, status_col, version_col, at_col = (
+            "cover_png", "cover_pending_png", "cover_status", "cover_version", "cover_pending_at"
+        )
+    else:
+        raise HTTPException(status_code=400, detail="Неизвестный тип изображения")
+    row = db.query_one(
+        f"SELECT id, {pending_col} AS pending, {status_col} AS status FROM users WHERE id = %s",
+        (user_id,),
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="Пользователь не найден")
+    if row.get("status") != "pending" or not row.get("pending"):
+        raise HTTPException(status_code=404, detail="Нет изображения на модерации")
+    if approve:
+        db.execute(
+            f"""
+            UPDATE users
+            SET {approved_col} = {pending_col}, {pending_col} = NULL,
+                {status_col} = 'approved', {version_col} = {version_col} + 1,
+                {at_col} = NULL
+            WHERE id = %s
+            """,
+            (user_id,),
+        )
+    else:
+        db.execute(
+            f"""
+            UPDATE users
+            SET {pending_col} = NULL, {status_col} = 'rejected', {at_col} = NULL
+            WHERE id = %s
+            """,
+            (user_id,),
+        )
+    return {"ok": True, "kind": kind, "approved": approve}
+
+
 @app.get("/admin/users")
 def admin_list_users(_admin: dict[str, Any] = Depends(require_admin)) -> dict[str, Any]:
     rows = db.query_all(
@@ -430,11 +863,21 @@ def admin_list_users(_admin: dict[str, Any] = Depends(require_admin)) -> dict[st
     )
     users = [_public_user(r) for r in rows]
     fr_row = db.query_one("SELECT COUNT(*) AS cnt FROM friendships WHERE status = 'accepted'")
+    mod_row = db.query_one(
+        """
+        SELECT COALESCE(SUM(
+            (CASE WHEN avatar_status = 'pending' AND avatar_pending_png IS NOT NULL THEN 1 ELSE 0 END) +
+            (CASE WHEN cover_status = 'pending' AND cover_pending_png IS NOT NULL THEN 1 ELSE 0 END)
+        ), 0) AS cnt
+        FROM users
+        """
+    )
     return {
         "stats": {
             "total_users": len(users),
             "custom_skins_count": sum(1 for u in users if u["has_custom_skin"]),
             "friendships_count": int(fr_row["cnt"]) if fr_row else 0,
+            "pending_moderation": int(mod_row["cnt"]) if mod_row else 0,
         },
         "users": users,
     }
@@ -501,12 +944,17 @@ def send_friend_request(
     if not rate_limiter.allow(f"freq:u:{uid}", 20, 300):
         raise HTTPException(status_code=429, detail="Слишком много заявок в друзья")
 
-    target = db.query_one("SELECT id, username FROM users WHERE username_lower = %s", (target_name,))
+    target = db.query_one(
+        "SELECT id, username, allow_friend_requests FROM users WHERE username_lower = %s",
+        (target_name,),
+    )
     if not target:
         raise HTTPException(status_code=404, detail="Пользователь с таким ником не найден")
     tid = int(target["id"])
     if tid == uid:
         raise HTTPException(status_code=400, detail="Нельзя добавить самого себя")
+    if not bool(target.get("allow_friend_requests", 1)):
+        raise HTTPException(status_code=403, detail="Пользователь отключил заявки в друзья")
 
     existing = db.query_one(
         """
@@ -621,6 +1069,10 @@ async def ws_presence(websocket: WebSocket, token: str = ""):
         await websocket.close(code=4401)
         return
     user_id = int(payload["sub"])
+    user_row = db.query_one("SELECT token_version FROM users WHERE id = %s", (user_id,))
+    if not user_row or int(payload.get("tv", 0)) != int(user_row.get("token_version") or 0):
+        await websocket.close(code=4401)
+        return
     await presence_hub.connect(user_id, websocket)
     try:
         while True:
@@ -672,7 +1124,8 @@ async def yggdrasil_join(request: Request) -> RawResponse:
         body = {}
     selected = str(body.get("selectedProfile") or "")
     server_id = str(body.get("serverId") or "")
-    if not server_id or not yggdrasil.record_join(selected, server_id):
+    access_token = str(body.get("accessToken") or "")
+    if not server_id or not yggdrasil.record_join(selected, server_id, access_token):
         return RawResponse(
             content=b'{"error":"ForbiddenOperationException","errorMessage":"Invalid token."}',
             status_code=403,

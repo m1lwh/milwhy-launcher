@@ -1,4 +1,4 @@
-use crate::models::config::ThemeKind;
+use crate::models::config::{CustomTheme, LauncherConfig, ThemeKind};
 use crate::models::version::ModLoader;
 use crate::ui::icons::{self, Icon};
 use egui::{Color32, CornerRadius, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2};
@@ -6,6 +6,7 @@ use egui::{Color32, CornerRadius, CursorIcon, FontId, Painter, Pos2, Rect, Strok
 #[derive(Debug, Clone, Copy)]
 pub struct Palette {
     pub is_dark: bool,
+    pub radius: u8,
     pub bg: Color32,
     pub sidebar: Color32,
     pub surface: Color32,
@@ -33,6 +34,7 @@ impl Palette {
         match theme {
             ThemeKind::ObsidianDark => Self {
                 is_dark: true,
+                radius: 12,
                 bg: Color32::from_rgb(0, 0, 0),
                 sidebar: Color32::from_rgb(0, 0, 0),
                 surface: Color32::from_rgb(0, 0, 0),
@@ -56,6 +58,7 @@ impl Palette {
             },
             ThemeKind::EmeraldVoid => Self {
                 is_dark: true,
+                radius: 12,
                 bg: Color32::from_rgb(7, 9, 14),
                 sidebar: Color32::from_rgb(9, 12, 18),
                 surface: Color32::from_rgb(12, 16, 23),
@@ -79,6 +82,7 @@ impl Palette {
             },
             ThemeKind::CyberViolet => Self {
                 is_dark: true,
+                radius: 12,
                 bg: Color32::from_rgb(9, 7, 16),
                 sidebar: Color32::from_rgb(12, 9, 21),
                 surface: Color32::from_rgb(16, 12, 28),
@@ -102,6 +106,7 @@ impl Palette {
             },
             ThemeKind::SunsetAmber => Self {
                 is_dark: true,
+                radius: 12,
                 bg: Color32::from_rgb(12, 9, 10),
                 sidebar: Color32::from_rgb(16, 12, 12),
                 surface: Color32::from_rgb(21, 16, 15),
@@ -125,6 +130,7 @@ impl Palette {
             },
             ThemeKind::IceSapphire => Self {
                 is_dark: true,
+                radius: 12,
                 bg: Color32::from_rgb(7, 10, 18),
                 sidebar: Color32::from_rgb(10, 14, 24),
                 surface: Color32::from_rgb(13, 19, 32),
@@ -148,6 +154,7 @@ impl Palette {
             },
             ThemeKind::LightFrost => Self {
                 is_dark: false,
+                radius: 12,
                 bg: Color32::from_rgb(238, 243, 249),
                 sidebar: Color32::from_rgb(247, 250, 252),
                 surface: Color32::from_rgb(255, 255, 255),
@@ -171,6 +178,126 @@ impl Palette {
             },
         }
     }
+
+    /// Builds the live palette: starts from the preset and applies optional
+    /// user customization (accent gradient, custom background, corner radius).
+    pub fn from_config(cfg: &LauncherConfig, time: f64) -> Self {
+        let mut p = Self::from_theme(cfg.theme);
+        let ct = &cfg.custom_theme;
+        if !ct.enabled {
+            return p;
+        }
+        let phase = if ct.animate && ct.use_gradient {
+            time * ct.safe_speed() as f64 * 0.2
+        } else {
+            0.0
+        };
+        let (a, b) = theme_gradient_colors(ct, phase);
+        let accent = Color32::from_rgb(a[0], a[1], a[2]);
+        let secondary = if ct.use_gradient {
+            Color32::from_rgb(b[0], b[1], b[2])
+        } else {
+            p.accent_secondary
+        };
+        p.accent = accent;
+        p.accent_secondary = secondary;
+        p.accent_soft = Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), 34);
+        p.accent_text = if luminance(accent) > 0.58 {
+            Color32::from_rgb(8, 10, 12)
+        } else {
+            Color32::from_rgb(255, 255, 255)
+        };
+        if ct.use_custom_bg {
+            let bg = Color32::from_rgb(ct.bg[0], ct.bg[1], ct.bg[2]);
+            let dark = luminance(bg) < 0.5;
+            p.is_dark = dark;
+            let mix_to = |target: Color32, t: f32| blend(bg, target, t);
+            p.bg = bg;
+            p.sidebar = if dark {
+                blend(bg, Color32::from_rgb(255, 255, 255), 0.025)
+            } else {
+                blend(bg, Color32::from_rgb(255, 255, 255), 0.35)
+            };
+            p.surface = if dark {
+                mix_to(Color32::from_rgb(255, 255, 255), 0.045)
+            } else {
+                blend(bg, Color32::from_rgb(255, 255, 255), 0.55)
+            };
+            p.card = if dark {
+                mix_to(Color32::from_rgb(255, 255, 255), 0.075)
+            } else {
+                blend(bg, Color32::from_rgb(255, 255, 255), 0.72)
+            };
+            p.card_hover = if dark {
+                mix_to(Color32::from_rgb(255, 255, 255), 0.13)
+            } else {
+                blend(bg, Color32::from_rgb(255, 255, 255), 0.9)
+            };
+            p.border = if dark {
+                mix_to(Color32::from_rgb(255, 255, 255), 0.15)
+            } else {
+                blend(bg, Color32::from_rgb(0, 0, 0), 0.14)
+            };
+            p.border_bright = if dark {
+                mix_to(Color32::from_rgb(255, 255, 255), 0.27)
+            } else {
+                blend(bg, Color32::from_rgb(0, 0, 0), 0.28)
+            };
+            p.text = if dark {
+                Color32::from_rgb(244, 246, 250)
+            } else {
+                Color32::from_rgb(17, 24, 39)
+            };
+            p.text_muted = if dark {
+                Color32::from_rgb(164, 174, 190)
+            } else {
+                Color32::from_rgb(71, 85, 105)
+            };
+            p.text_dim = if dark {
+                Color32::from_rgb(114, 124, 142)
+            } else {
+                Color32::from_rgb(100, 116, 139)
+            };
+        }
+        p.accent_deep = blend(p.card, accent, 0.22);
+        p.secondary_deep = blend(p.card, secondary, 0.22);
+        p.radius = ct.corner_radius.min(26);
+        p
+    }
+}
+
+pub fn sample_gradient(colors: &[[u8; 3]], t: f64) -> [u8; 3] {
+    if colors.is_empty() {
+        return [18, 236, 132];
+    }
+    if colors.len() == 1 {
+        return colors[0];
+    }
+    let n = colors.len() as f64;
+    let pos = t.rem_euclid(1.0) * n;
+    let i = pos.floor() as usize % colors.len();
+    let j = (i + 1) % colors.len();
+    let f = (pos - pos.floor()) as f32;
+    let a = colors[i];
+    let b = colors[j];
+    let mix = |x: u8, y: u8| -> u8 { (x as f32 * (1.0 - f) + y as f32 * f).round().clamp(0.0, 255.0) as u8 };
+    [mix(a[0], b[0]), mix(a[1], b[1]), mix(a[2], b[2])]
+}
+
+pub fn theme_gradient_colors(ct: &CustomTheme, phase: f64) -> ([u8; 3], [u8; 3]) {
+    if !ct.use_gradient {
+        return (ct.accent, ct.accent);
+    }
+    let colors = ct.active_colors();
+    if colors.len() == 1 {
+        return (colors[0], colors[0]);
+    }
+    let t = phase;
+    (sample_gradient(&colors, t), sample_gradient(&colors, t + 0.22))
+}
+
+pub fn luminance(c: Color32) -> f32 {
+    (0.299 * c.r() as f32 + 0.587 * c.g() as f32 + 0.114 * c.b() as f32) / 255.0
 }
 
 pub fn loader_tag_colors(loader: ModLoader, p: &Palette) -> (Color32, Color32) {
@@ -210,8 +337,9 @@ pub fn apply_visuals(ctx: &egui::Context, p: &Palette) {
     visuals.override_text_color = Some(p.text);
     visuals.hyperlink_color = p.accent_secondary;
 
-    visuals.window_corner_radius = CornerRadius::same(14);
-    visuals.menu_corner_radius = CornerRadius::same(12);
+    let vr = p.radius.saturating_add(2).min(22);
+    visuals.window_corner_radius = CornerRadius::same(vr);
+    visuals.menu_corner_radius = CornerRadius::same(p.radius.min(20));
     visuals.window_stroke = Stroke::new(1.0_f32, p.border_bright);
     visuals.window_shadow = egui::epaint::Shadow {
         offset: [0, 10],
@@ -223,7 +351,7 @@ pub fn apply_visuals(ctx: &egui::Context, p: &Palette) {
     visuals.selection.bg_fill = p.accent_soft;
     visuals.selection.stroke = Stroke::new(1.3_f32, p.accent);
 
-    let rounding = CornerRadius::same(10);
+    let rounding = CornerRadius::same(p.radius.saturating_sub(2).min(18));
     visuals.widgets.noninteractive.bg_fill = p.card;
     visuals.widgets.noninteractive.weak_bg_fill = p.card;
     visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, p.border);
@@ -283,7 +411,7 @@ pub fn draw_card_frame(p: &Palette) -> egui::Frame {
     egui::Frame::new()
         .fill(p.card)
         .stroke(Stroke::new(1.0_f32, p.border))
-        .corner_radius(CornerRadius::same(12))
+        .corner_radius(CornerRadius::same(p.radius.min(22)))
         .inner_margin(egui::Margin::same(16))
 }
 
@@ -298,7 +426,7 @@ pub fn draw_badge(ui: &mut egui::Ui, text: &str, fg: Color32, bg: Color32) {
 }
 
 pub fn draw_hero_banner(painter: &Painter, rect: Rect, p: &Palette, time: f64, animated: bool) {
-    let rounding = CornerRadius::same(16);
+    let rounding = CornerRadius::same(p.radius.saturating_add(4).min(24));
     painter.rect_filled(rect, rounding, if p.is_dark { Color32::from_rgb(8, 12, 18) } else { p.surface });
 
     let clip = painter.with_clip_rect(rect);
@@ -401,8 +529,9 @@ pub fn recolor_for_theme(
     theme: ThemeKind,
     p: &Palette,
     is_logo: bool,
+    custom: bool,
 ) -> Vec<u8> {
-    if theme == ThemeKind::EmeraldVoid || theme == ThemeKind::ObsidianDark {
+    if !custom && (theme == ThemeKind::EmeraldVoid || theme == ThemeKind::ObsidianDark) {
         return orig_rgba.to_vec();
     }
     let mut out = orig_rgba.to_vec();
@@ -490,7 +619,7 @@ pub fn styled_input(
     let border_hov = blend(p.border_bright, p.accent, 0.48);
     let border_col = blend(blend(border_idle, border_hov, hover_t), p.accent, focus_t);
     let border_w = 1.15 + hover_t * 0.25 + focus_t * 0.55;
-    let cr = CornerRadius::same(11);
+    let cr = CornerRadius::same(p.radius.saturating_sub(1).min(18));
 
     let glow_idx = ui.painter().add(egui::Shape::Noop);
     let out = egui::Frame::new()
@@ -516,7 +645,7 @@ pub fn styled_input(
             glow_idx,
             egui::Shape::rect_filled(
                 rect.expand(spread),
-                CornerRadius::same(13),
+                CornerRadius::same(p.radius.saturating_add(1).min(20)),
                 p.accent.gamma_multiply(glow_alpha),
             ),
         );
@@ -554,18 +683,18 @@ pub fn icon_button(
         let fill = blend(bg, hover_bg, hover_t);
         let border_col = blend(p.border, p.border_bright, hover_t);
         let icon_col = blend(fg, p.text, hover_t * 0.45);
+        let ir_cr = CornerRadius::same(p.radius.saturating_sub(1).min(18));
         if hover_t > 0.04 {
             ui.painter().rect_filled(
                 draw_rect.expand(1.8 * hover_t),
-                CornerRadius::same(10),
+                CornerRadius::same(p.radius.min(18)),
                 hover_bg.gamma_multiply(0.16 * hover_t),
             );
         }
-        ui.painter()
-            .rect_filled(draw_rect, CornerRadius::same(9), fill);
+        ui.painter().rect_filled(draw_rect, ir_cr, fill);
         ui.painter().rect_stroke(
             draw_rect,
-            CornerRadius::same(9),
+            ir_cr,
             Stroke::new(1.0_f32 + hover_t * 0.25, border_col),
             StrokeKind::Inside,
         );
@@ -690,7 +819,7 @@ pub fn play_state_button(
         let pressed = enabled && resp.is_pointer_button_down_on();
         let press_t = ease_out(ui.ctx().animate_bool_with_time(resp.id.with("p"), pressed, 0.12));
         let draw_rect = rect.shrink(press_t * 2.0);
-        let rounding = CornerRadius::same(12);
+        let rounding = CornerRadius::same(p.radius.min(20));
         let alpha = if enabled { 1.0 } else { 0.42 };
 
         let (fill, stroke_col, stroke_w, fg, glow_col) = if pressed {

@@ -12,7 +12,7 @@ use crate::ui::icons::{self, Icon};
 use egui::{CornerRadius, Stroke, Vec2};
 
 pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
-    let mut cfg_changed = false;
+    let cfg_changed = false;
 
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
@@ -306,6 +306,20 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                         let _ = ms_ready;
                     });
                 });
+
+                // The Ely.by column is shorter: a kitten fills the rest.
+                let top = cols[0].min_rect().bottom() + 12.0;
+                let side = cols[1].min_rect().bottom() - top;
+                if side >= 80.0 {
+                    let tex = app.kitten_tex.get_or_insert_with(|| load_kitten(cols[0].ctx()));
+                    let rect = egui::Rect::from_center_size(
+                        egui::pos2(cols[0].min_rect().center().x, top + side / 2.0),
+                        Vec2::splat(side),
+                    );
+                    egui::Image::new(&*tex)
+                        .corner_radius(CornerRadius::same(12))
+                        .paint_at(&cols[0], rect);
+                }
             });
 
             ui.add_space(18.0);
@@ -752,4 +766,16 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
     if cfg_changed {
         app.save_cfg();
     }
+}
+
+fn load_kitten(ctx: &egui::Context) -> egui::TextureHandle {
+    let img = image::load_from_memory(include_bytes!("../../assets/images/kitten.jpg"))
+        .expect("embedded image")
+        .to_rgba8();
+    let size = [img.width() as usize, img.height() as usize];
+    ctx.load_texture(
+        "kitten",
+        egui::ColorImage::from_rgba_unmultiplied(size, &img),
+        egui::TextureOptions::LINEAR.with_mipmap_mode(Some(egui::TextureFilter::Linear)),
+    )
 }

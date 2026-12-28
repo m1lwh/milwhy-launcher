@@ -1,11 +1,12 @@
 use crate::core::downloader::{maven_to_path, rules_allow};
 use crate::core::ely::ensure_authlib_injector;
 use crate::core::java::{gamemode_available, pick_best_java, JavaInstall};
-use crate::core::milwhy_api::{mc_supports_quick_play, QuickConnectTarget};
+use crate::core::milwhy_agent;
+use crate::core::milwhy_api::{mc_supports_quick_play, MILWHY_API_URL, QuickConnectTarget};
 use crate::models::account::{Account, AccountType};
 use crate::models::config::{GpuMode, JvmPreset, LauncherConfig};
 use crate::models::profile::ProfileOverrides;
-use crate::models::version::VersionJson;
+use crate::models::version::{ModLoader, VersionJson};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -42,6 +43,8 @@ pub fn build_launch_command(
         .map(PathBuf::from)
         .unwrap_or_else(|| cfg.instance_dir(&child.id));
     let _ = fs::create_dir_all(&instance_dir);
+    let version_chain = collect_version_chain(&game_dir, child, parent);
+    let milwhy_plan = milwhy_agent::build_plan(&version_chain, profile);
 
     let required_java = child
         .java_version
@@ -246,6 +249,58 @@ pub fn build_launch_command(
         }
     }
 
+    if cfg.uses_milwhy_skins(account) {
+        if let Ok(agent_path) = ensure_authlib_injector() {
+            args.push(format!(
+                "-javaagent:{}={}",
+                agent_path.display(),
+                MILWHY_API_URL
+            ));
+        }
+        if let Some((mapped_version, url)) = milwhy_plan.mappings.as_ref() {
+            match milwhy_agent::ensure_mappings(mapped_version, url) {
+                Ok(path) => args.push(format!("-Dmilwhy.mappings={}", path.display())),
+                Err(e) => eprintln!("[MILWHY] Маппинги версии не загружены: {e}"),
+            }
+        }
+        match milwhy_plan.mode {
+            milwhy_agent::MappingMode::Native => {
+                args.push("-Dmilwhy.mode=native".to_string());
+            }
+            milwhy_agent::MappingMode::Intermediary => {
+                args.push("-Dmilwhy.mode=intermediary".to_string());
+            }
+            milwhy_agent::MappingMode::None => {}
+        }
+        if let Some(platform_version) = milwhy_plan.platform_version.as_ref() {
+            match milwhy_agent::ensure_platform_mappings(platform_version) {
+                Ok(path) => args.push(format!("-Dmilwhy.platform={}", path.display())),
+                Err(e) => eprintln!(
+                    "[MILWHY] Платформенные маппинги {} не загружены: {e}",
+                    platform_version
+                ),
+            }
+        }
+        if !milwhy_plan.tab_enabled {
+            args.push("-Dmilwhy.tab=false".to_string());
+        }
+        if let Ok(agent_path) = milwhy_agent::ensure_agent() {
+            args.push(format!(
+                "-javaagent:{}={}",
+                agent_path.display(),
+                MILWHY_API_URL
+            ));
+        }
+        if let Some(icon_version) = milwhy_plan.icon_version.as_ref() {
+            if let Err(e) = milwhy_agent::install_icon_pack(&instance_dir, icon_version) {
+                eprintln!("[MILWHY] Иконка TAB не установлена: {e}");
+            }
+        }
+    }
+
+    if matches!(milwhy_plan.loader, ModLoader::Fabric | ModLoader::Quilt) {
+        args.push("-Dfabric.debug.disableClassPathIsolation=true".to_string());
+    }
     args.push("-Dfile.encoding=UTF-8".to_string());
     if let Some((ipc_port, ipc_tok)) = ipc_session {
         args.push(format!("-Dmilwhy.ipc.port={}", ipc_port));
@@ -382,6 +437,39 @@ pub fn build_launch_command(
         cwd: instance_dir,
         display_line: redacted.join(" "),
     })
+}
+
+fn collect_version_chain(
+    game_dir: &std::path::Path,
+    child: &VersionJson,
+    parent: Option<&VersionJson>,
+) -> Vec<VersionJson> {
+    let mut chain = Vec::new();
+    let mut seen = HashSet::new();
+    let mut current = Some(child.clone());
+    while let Some(v) = current {
+        if !seen.insert(v.id.clone()) {
+            break;
+        }
+        let next_id = v.inherits_from.clone();
+        chain.push(v);
+        current = match next_id {
+            Some(id) => {
+                if let Some(p) = parent.filter(|p| p.id == id) {
+                    Some(p.clone())
+                } else {
+                    crate::core::mojang::load_version_json(game_dir, &id).ok()
+                }
+            }
+            None => None,
+        };
+    }
+    if let Some(p) = parent {
+        if !seen.contains(&p.id) {
+            chain.push(p.clone());
+        }
+    }
+    chain
 }
 
 fn expand_json_args(items: &[&Value], vars: &HashMap<&str, String>, is_game: bool) -> Vec<String> {

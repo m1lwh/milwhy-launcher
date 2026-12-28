@@ -193,48 +193,99 @@ pub fn show(app: &mut MilwhyApp, ctx: &egui::Context, p: &Palette, s: &Strings) 
                         .corner_radius(CornerRadius::same(10))
                         .inner_margin(egui::Margin::symmetric(12, 9))
                         .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            ui.horizontal(|ui| {
-                                let (ir, _) =
-                                    ui.allocate_exact_size(Vec2::splat(13.0), egui::Sense::hover());
-                                icons::draw(
-                                    ui.painter(),
-                                    ir,
-                                    Icon::Bolt,
-                                    if app.running_child.is_some() {
-                                        p.success
-                                    } else {
-                                        p.accent
-                                    },
-                                    1.6,
-                                );
-                                ui.label(
-                                    egui::RichText::new(format!(
-                                        "{:.0} MB",
-                                        app.launcher_rss_mb
-                                    ))
-                                    .font(bold_font(11.5))
-                                    .color(p.text),
-                                );
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        ui.label(
-                                            egui::RichText::new(if app.running_child.is_some() {
-                                                "В игре"
-                                            } else {
-                                                "RAM"
-                                            })
-                                            .size(10.0)
-                                            .color(if app.running_child.is_some() {
-                                                p.success
-                                            } else {
-                                                p.text_dim
-                                            }),
-                                        );
-                                    },
-                                );
-                            });
+                            let card_w = ui.available_width();
+                            // Fixed height: a free vertical layout inside the
+                            // bottom-up sidebar would expand to all remaining height.
+                            ui.allocate_ui_with_layout(
+                                Vec2::new(card_w, 42.0),
+                                egui::Layout::top_down(egui::Align::Min),
+                                |ui| {
+                                ui.set_width(card_w);
+                                ui.spacing_mut().item_spacing.y = 6.0;
+                                ui.horizontal(|ui| {
+                                    egui::Frame::new()
+                                        .fill(p.accent_soft)
+                                        .stroke(Stroke::new(
+                                            1.0_f32,
+                                            p.accent.gamma_multiply(0.35),
+                                        ))
+                                        .corner_radius(CornerRadius::same(99))
+                                        .inner_margin(egui::Margin::symmetric(8, 3))
+                                        .show(ui, |ui| {
+                                            ui.horizontal(|ui| {
+                                                ui.spacing_mut().item_spacing.x = 4.0;
+                                                let (ir, _) = ui.allocate_exact_size(
+                                                    Vec2::splat(11.0),
+                                                    egui::Sense::hover(),
+                                                );
+                                                icons::draw(
+                                                    ui.painter(),
+                                                    ir,
+                                                    Icon::Sparkles,
+                                                    p.accent,
+                                                    1.4,
+                                                );
+                                                ui.label(
+                                                    egui::RichText::new(format!(
+                                                        "Ver: {}",
+                                                        env!("CARGO_PKG_VERSION")
+                                                    ))
+                                                    .font(bold_font(10.0))
+                                                    .color(p.text),
+                                                );
+                                                ui.label(
+                                                    egui::RichText::new("BETA")
+                                                        .font(bold_font(9.0))
+                                                        .color(p.accent),
+                                                );
+                                            });
+                                        });
+                                });
+                                ui.horizontal(|ui| {
+                                    let (ir, _) = ui.allocate_exact_size(
+                                        Vec2::splat(13.0),
+                                        egui::Sense::hover(),
+                                    );
+                                    icons::draw(
+                                        ui.painter(),
+                                        ir,
+                                        Icon::Bolt,
+                                        if app.running_child.is_some() {
+                                            p.success
+                                        } else {
+                                            p.accent
+                                        },
+                                        1.6,
+                                    );
+                                    ui.label(
+                                        egui::RichText::new(format!(
+                                            "{:.0} MB",
+                                            app.launcher_rss_mb
+                                        ))
+                                        .font(bold_font(11.5))
+                                        .color(p.text),
+                                    );
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            ui.label(
+                                                egui::RichText::new(if app.running_child.is_some() {
+                                                    "В игре"
+                                                } else {
+                                                    "RAM"
+                                                })
+                                                .size(10.0)
+                                                .color(if app.running_child.is_some() {
+                                                    p.success
+                                                } else {
+                                                    p.text_dim
+                                                }),
+                                            );
+                                        },
+                                    );
+                                });
+                                },
+                            );
                         });
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
@@ -270,6 +321,11 @@ pub fn show(app: &mut MilwhyApp, ctx: &egui::Context, p: &Palette, s: &Strings) 
                     });
                 } else {
                     ui.vertical_centered(|ui| {
+                        ui.label(
+                            egui::RichText::new(format!("v{}", env!("CARGO_PKG_VERSION")))
+                                .font(bold_font(8.5))
+                                .color(p.accent),
+                        );
                         ui.label(
                             egui::RichText::new(format!("{:.0}M", app.launcher_rss_mb))
                                 .font(bold_font(10.0))

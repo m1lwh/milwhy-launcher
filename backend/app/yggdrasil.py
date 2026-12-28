@@ -19,6 +19,7 @@ from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 from .config import settings
 from .db import db
+from .security import decode_access_token
 from .storage import storage
 
 _KEY_NAME = "yggdrasil_private_key_pem"
@@ -188,9 +189,22 @@ def profile(uuid: str) -> dict[str, Any] | None:
     return signed_profile(row)
 
 
-def record_join(selected_profile: str, server_id: str) -> bool:
+def record_join(selected_profile: str, server_id: str, access_token: str = "") -> bool:
+    """Record a join only when the access token belongs to the selected profile."""
+    payload = decode_access_token(str(access_token or ""))
+    if not payload:
+        return False
+    try:
+        token_user_id = int(payload.get("sub", "0"))
+    except (TypeError, ValueError):
+        return False
+    owner = db.query_one(
+        "SELECT id, uuid, token_version FROM users WHERE id = %s", (token_user_id,)
+    )
+    if not owner or int(payload.get("tv", 0)) != int(owner.get("token_version") or 0):
+        return False
     row = find_user(selected_profile)
-    if not row:
+    if not row or int(row["id"]) != int(owner["id"]):
         return False
     uuid = normalize_uuid(str(row["uuid"]))
     if not uuid:

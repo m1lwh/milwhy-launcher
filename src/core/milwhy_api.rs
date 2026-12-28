@@ -2,6 +2,7 @@ use crate::models::account::Account;
 use serde::{Deserialize, Serialize};
 use std::io::Write;
 use std::net::{SocketAddr, TcpStream};
+use std::sync::Mutex;
 use std::time::Duration;
 
 pub const MILWHY_API_URL: &str = "https://milwhy-launcher-api.onrender.com";
@@ -105,6 +106,101 @@ pub fn user_to_account(user: &ApiUser) -> Account {
     )
 }
 
+/// Shown when the server rejected the saved session: only a new login helps.
+pub const SESSION_EXPIRED: &str = "Сессия Milwhy истекла, войдите снова";
+
+#[derive(Default)]
+struct Session {
+    access: String,
+    refresh: Option<String>,
+}
+
+/// Current tokens. The server revokes the whole session when a refresh token is
+/// used twice, so every refresh goes through this lock.
+static SESSION: Mutex<Session> = Mutex::new(Session {
+    access: String::new(),
+    refresh: None,
+});
+
+fn session() -> std::sync::MutexGuard<'static, Session> {
+    SESSION.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn store_session(s: &mut Session, auth: &AuthResponse) {
+    s.access = auth.access_token.clone();
+    s.refresh = Some(auth.refresh_token.clone());
+    if save_refresh_token(&auth.refresh_token).is_err() {
+        // A stale token left on disk would end the session when used again.
+        delete_refresh_token();
+    }
+}
+
+fn refresh_locked(api_url: &str, s: &mut Session) -> Result<AuthResponse, RefreshError> {
+    let Some(token) = load_refresh_token().or_else(|| s.refresh.clone()) else {
+        return Err(RefreshError::Unauthorized);
+    };
+    // Wake a sleeping backend first: a refresh that times out may still be processed,
+    // and repeating it with the old token would end the session.
+    ureq::get(&format!("{}/health", clean_base(api_url)))
+        .timeout(Duration::from_secs(90))
+        .set("User-Agent", "MilwhyLauncher/0.1")
+        .call()
+        .map_err(|e| RefreshError::Transient(extract_error(e)))?;
+    match refresh_checked(api_url, &token) {
+        Ok(auth) => {
+            store_session(s, &auth);
+            Ok(auth)
+        }
+        Err(e) => {
+            if matches!(e, RefreshError::Unauthorized) {
+                *s = Session::default();
+                delete_refresh_token();
+            }
+            Err(e)
+        }
+    }
+}
+
+/// Continues the saved session (launcher start).
+pub fn restore_session(api_url: &str) -> Result<AuthResponse, RefreshError> {
+    refresh_locked(api_url, &mut session())
+}
+
+/// Ends the session here and on the server.
+pub fn end_session(api_url: &str) {
+    let mut s = session();
+    if let Some(rt) = load_refresh_token().or_else(|| s.refresh.take()) {
+        let _ = logout(api_url, &rt);
+    }
+    *s = Session::default();
+    delete_refresh_token();
+}
+
+/// Runs a request with the access token. The token lives 20 minutes, so on 401 it is
+/// renewed and the request is repeated once.
+fn authorized<T>(
+    api_url: &str,
+    call: impl Fn(&str) -> Result<T, ureq::Error>,
+) -> Result<T, String> {
+    let used = session().access.clone();
+    match call(&used) {
+        Err(ureq::Error::Status(401, _)) => {}
+        other => return other.map_err(extract_error),
+    }
+    let fresh = {
+        let mut s = session();
+        // Another request may have renewed the token while this one waited.
+        if s.access == used {
+            refresh_locked(api_url, &mut s).map_err(|e| match e {
+                RefreshError::Unauthorized => SESSION_EXPIRED.to_string(),
+                RefreshError::Transient(msg) => msg,
+            })?;
+        }
+        s.access.clone()
+    };
+    call(&fresh).map_err(extract_error)
+}
+
 pub enum RefreshError {
     Unauthorized,
     Transient(String),
@@ -120,7 +216,9 @@ pub fn register(api_url: &str, username: &str, password: &str) -> Result<AuthRes
             "password": password,
         }))
         .map_err(extract_error)?;
-    resp.into_json::<AuthResponse>().map_err(|e| e.to_string())
+    let auth = resp.into_json::<AuthResponse>().map_err(|e| e.to_string())?;
+    store_session(&mut session(), &auth);
+    Ok(auth)
 }
 
 pub fn login(api_url: &str, username: &str, password: &str) -> Result<AuthResponse, String> {
@@ -133,10 +231,12 @@ pub fn login(api_url: &str, username: &str, password: &str) -> Result<AuthRespon
             "password": password,
         }))
         .map_err(extract_error)?;
-    resp.into_json::<AuthResponse>().map_err(|e| e.to_string())
+    let auth = resp.into_json::<AuthResponse>().map_err(|e| e.to_string())?;
+    store_session(&mut session(), &auth);
+    Ok(auth)
 }
 
-pub fn refresh_checked(api_url: &str, refresh_token: &str) -> Result<AuthResponse, RefreshError> {
+fn refresh_checked(api_url: &str, refresh_token: &str) -> Result<AuthResponse, RefreshError> {
     let url = format!("{}/auth/refresh", clean_base(api_url));
     let resp = match ureq::post(&url)
         .timeout(Duration::from_secs(30))
@@ -158,7 +258,7 @@ pub fn refresh_checked(api_url: &str, refresh_token: &str) -> Result<AuthRespons
         .map_err(|e| RefreshError::Transient(e.to_string()))
 }
 
-pub fn logout(api_url: &str, refresh_token: &str) -> Result<(), String> {
+fn logout(api_url: &str, refresh_token: &str) -> Result<(), String> {
     let url = format!("{}/auth/logout", clean_base(api_url));
     let _ = ureq::post(&url)
         .timeout(Duration::from_secs(10))
@@ -169,30 +269,31 @@ pub fn logout(api_url: &str, refresh_token: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub fn fetch_friends(api_url: &str, access_token: &str) -> Result<FriendsResponse, String> {
+pub fn fetch_friends(api_url: &str) -> Result<FriendsResponse, String> {
     let url = format!("{}/friends", clean_base(api_url));
-    let resp = ureq::get(&url)
-        .timeout(Duration::from_secs(15))
-        .set("User-Agent", "MilwhyLauncher/0.1")
-        .set("Authorization", &format!("Bearer {}", access_token))
-        .call()
-        .map_err(extract_error)?;
+    let resp = authorized(api_url, |access_token| {
+        ureq::get(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", access_token))
+            .call()
+    })?;
     resp.into_json::<FriendsResponse>()
         .map_err(|e| e.to_string())
 }
 
 pub fn send_friend_request(
     api_url: &str,
-    access_token: &str,
     username: &str,
 ) -> Result<String, String> {
     let url = format!("{}/friends/request", clean_base(api_url));
-    let resp = ureq::post(&url)
-        .timeout(Duration::from_secs(15))
-        .set("User-Agent", "MilwhyLauncher/0.1")
-        .set("Authorization", &format!("Bearer {}", access_token))
-        .send_json(serde_json::json!({ "username": username.trim() }))
-        .map_err(extract_error)?;
+    let resp = authorized(api_url, |access_token| {
+        ureq::post(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", access_token))
+            .send_json(serde_json::json!({ "username": username.trim() }))
+    })?;
     let v: serde_json::Value = resp.into_json().map_err(|e| e.to_string())?;
     let st = v.get("status").and_then(|s| s.as_str()).unwrap_or("pending");
     Ok(if st == "accepted" {
@@ -204,48 +305,48 @@ pub fn send_friend_request(
 
 pub fn accept_friend_request(
     api_url: &str,
-    access_token: &str,
     request_id: i64,
 ) -> Result<(), String> {
     let url = format!("{}/friends/accept", clean_base(api_url));
-    ureq::post(&url)
-        .timeout(Duration::from_secs(15))
-        .set("User-Agent", "MilwhyLauncher/0.1")
-        .set("Authorization", &format!("Bearer {}", access_token))
-        .send_json(serde_json::json!({ "request_id": request_id }))
-        .map_err(extract_error)?;
+    authorized(api_url, |access_token| {
+        ureq::post(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", access_token))
+            .send_json(serde_json::json!({ "request_id": request_id }))
+    })?;
     Ok(())
 }
 
 pub fn reject_friend_request(
     api_url: &str,
-    access_token: &str,
     request_id: i64,
 ) -> Result<(), String> {
     let url = format!("{}/friends/reject", clean_base(api_url));
-    ureq::post(&url)
-        .timeout(Duration::from_secs(15))
-        .set("User-Agent", "MilwhyLauncher/0.1")
-        .set("Authorization", &format!("Bearer {}", access_token))
-        .send_json(serde_json::json!({ "request_id": request_id }))
-        .map_err(extract_error)?;
+    authorized(api_url, |access_token| {
+        ureq::post(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", access_token))
+            .send_json(serde_json::json!({ "request_id": request_id }))
+    })?;
     Ok(())
 }
 
-pub fn delete_friend(api_url: &str, access_token: &str, friend_id: i64) -> Result<(), String> {
+pub fn delete_friend(api_url: &str, friend_id: i64) -> Result<(), String> {
     let url = format!("{}/friends/{}", clean_base(api_url), friend_id);
-    ureq::delete(&url)
-        .timeout(Duration::from_secs(15))
-        .set("User-Agent", "MilwhyLauncher/0.1")
-        .set("Authorization", &format!("Bearer {}", access_token))
-        .call()
-        .map_err(extract_error)?;
+    authorized(api_url, |access_token| {
+        ureq::delete(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", access_token))
+            .call()
+    })?;
     Ok(())
 }
 
 pub fn update_presence(
     api_url: &str,
-    access_token: &str,
     status: &str,
     is_public_server: bool,
     mc_version: Option<&str>,
@@ -254,19 +355,20 @@ pub fn update_presence(
     server_name: Option<&str>,
 ) -> Result<(), String> {
     let url = format!("{}/presence/update", clean_base(api_url));
-    let _ = ureq::post(&url)
-        .timeout(Duration::from_secs(10))
-        .set("User-Agent", "MilwhyLauncher/0.1")
-        .set("Authorization", &format!("Bearer {}", access_token))
-        .send_json(serde_json::json!({
-            "status": status,
-            "is_public_server": is_public_server,
-            "mc_version": mc_version,
-            "server_host": server_host,
-            "server_port": server_port,
-            "server_name": server_name,
-        }))
-        .map_err(extract_error)?;
+    let _ = authorized(api_url, |access_token| {
+        ureq::post(&url)
+            .timeout(Duration::from_secs(10))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", access_token))
+            .send_json(serde_json::json!({
+                "status": status,
+                "is_public_server": is_public_server,
+                "mc_version": mc_version,
+                "server_host": server_host,
+                "server_port": server_port,
+                "server_name": server_name,
+            }))
+    })?;
     Ok(())
 }
 
@@ -314,21 +416,24 @@ const KEYRING_ACCOUNT: &str = "refresh_token";
 #[cfg(target_os = "macos")]
 use std::process::Command;
 
-#[cfg(target_os = "linux")]
+#[cfg(not(target_os = "macos"))]
 fn session_token_path() -> std::path::PathBuf {
     crate::core::storage::config_dir().join(".session")
 }
 
 pub fn save_refresh_token(token: &str) -> Result<(), String> {
-    #[cfg(target_os = "linux")]
+    #[cfg(not(target_os = "macos"))]
     {
-        use std::os::unix::fs::PermissionsExt;
         let path = session_token_path();
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
         std::fs::write(&path, token.trim()).map_err(|e| format!("save session: {}", e))?;
-        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+        }
         Ok(())
     }
     #[cfg(target_os = "macos")]
@@ -352,15 +457,10 @@ pub fn save_refresh_token(token: &str) -> Result<(), String> {
             Err("Не удалось сохранить токен в macOS Keychain".to_string())
         }
     }
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    {
-        let _ = token;
-        Err("Системный keyring не поддерживается на этой платформе".to_string())
-    }
 }
 
 pub fn load_refresh_token() -> Option<String> {
-    #[cfg(target_os = "linux")]
+    #[cfg(not(target_os = "macos"))]
     {
         let path = session_token_path();
         let raw = std::fs::read_to_string(&path).ok()?;
@@ -392,14 +492,10 @@ pub fn load_refresh_token() -> Option<String> {
         }
         None
     }
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-    {
-        None
-    }
 }
 
 pub fn delete_refresh_token() {
-    #[cfg(target_os = "linux")]
+    #[cfg(not(target_os = "macos"))]
     {
         let _ = std::fs::remove_file(session_token_path());
     }
@@ -414,5 +510,35 @@ pub fn delete_refresh_token() {
                 KEYRING_SERVICE,
             ])
             .status();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Needs a local backend and a throwaway config dir, because it writes the session file:
+    /// ACCESS_TOKEN_TTL_SEC=1 uvicorn app.main:app --port 8765
+    /// XDG_CONFIG_HOME=/tmp/x MILWHY_TEST_API=http://127.0.0.1:8765 cargo test -- --ignored expired
+    #[test]
+    #[ignore]
+    fn expired_access_token_is_renewed_once_for_parallel_requests() {
+        let api = std::env::var("MILWHY_TEST_API").expect("MILWHY_TEST_API");
+        assert!(std::env::var("XDG_CONFIG_HOME").is_ok(), "would overwrite the real session");
+        let name = format!("t{}", std::process::id());
+        register(&api, &name, "Password123").unwrap();
+        for _ in 0..2 {
+            std::thread::sleep(Duration::from_millis(2200));
+            std::thread::scope(|scope| {
+                let calls: Vec<_> = (0..6).map(|_| scope.spawn(|| fetch_friends(&api))).collect();
+                for c in calls {
+                    c.join().unwrap().unwrap();
+                }
+            });
+        }
+        // The next launcher start continues the same session.
+        assert!(restore_session(&api).is_ok());
+        end_session(&api);
+        assert_eq!(fetch_friends(&api).unwrap_err(), SESSION_EXPIRED);
     }
 }

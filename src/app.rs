@@ -5,7 +5,7 @@ use crate::core::discord_rpc::{
 use crate::core::downloader::{ensure_version_files, DownloadProgress};
 use crate::core::ely::{
     authenticate_ely, authenticate_ely_browser, fetch_skin_head_rgba,
-    fetch_skin_head_rgba_with_fallback, refresh_ely_token,
+    fetch_skin_head_rgba_with_fallback, refresh_ely_token, ensure_authlib_injector,
 };
 use crate::core::java::{
     detect_java_installs, download_and_install_java, gamemode_available, pick_best_java,
@@ -23,6 +23,8 @@ use crate::core::microsoft::{authenticate_microsoft_browser, DeviceCodeInfo};
 use crate::core::milwhy_api::{
     self, ApiUser, FriendsResponse, QuickConnectTarget,
 };
+use crate::core::curseforge;
+use crate::core::skin_server;
 use crate::core::modrinth::{
     fetch_project_icon_rgba, install_latest_compatible, search_projects, ModrinthProject,
 };
@@ -39,15 +41,18 @@ use crate::core::storage::{
 };
 use crate::i18n::tr;
 use crate::models::account::{Account, AccountType, AccountsStore};
-use crate::models::config::{LauncherConfig, OnLaunchAction, ThemeKind};
-use crate::models::profile::{infer_mc_from_id, loader_to_slug, ProfileOverrides, ProfilesStore};
+use crate::models::config::{LauncherConfig, OnLaunchAction};
+use crate::models::profile::{
+    infer_mc_from_id, loader_to_slug, BuildFolder, ProfileOverrides, ProfilesStore,
+};
 use crate::models::version::{ModLoader, VersionManifest, VersionSummary};
 use crate::theme::{
-    apply_visuals, blend, bold_font, draw_corner_pixels, ease_out, recolor_for_theme, Palette,
+    action_button, apply_visuals, blend, bold_font, draw_badge, draw_corner_pixels, ease_out,
+    recolor_for_theme, styled_input, Palette,
 };
 use crate::ui;
 use crate::ui::icons::{self, Icon};
-use egui::{ColorImage, TextureHandle, TextureOptions};
+use egui::{ColorImage, Pos2, TextureHandle, TextureOptions, Vec2};
 use std::collections::{HashMap, VecDeque};
 use std::process::Child;
 use std::sync::atomic::AtomicBool;
@@ -82,6 +87,7 @@ pub enum VersionTab {
 pub enum ModsTab {
     Installed,
     Modrinth,
+    CurseForge,
     Files,
     Settings,
 }
@@ -98,6 +104,15 @@ pub struct Toast {
     pub message: String,
     pub kind: ToastKind,
     pub created_at: Instant,
+}
+
+#[derive(Debug, Clone)]
+pub struct FolderDraft {
+    pub id: String,
+    pub name: String,
+    pub icon_path: Option<String>,
+    pub builds: Vec<String>,
+    pub pick_busy: bool,
 }
 
 pub enum BgEvent {
@@ -117,9 +132,10 @@ pub enum BgEvent {
     SkinLoaded(String, usize, usize, Vec<u8>),
     AvatarImported(String, String, Result<(String, usize, usize, Vec<u8>), String>),
     BuildIconImported(String, Result<(String, usize, usize, Vec<u8>), String>),
+    FolderIconPicked(String, Result<(String, usize, usize, Vec<u8>), String>),
     LoaderVersionsLoaded(ModLoader, String, Result<Vec<String>, String>),
     ProfileCreated(Result<(String, String, ModLoader), String>),
-    ModrinthResults(Result<Vec<ModrinthProject>, String>),
+    ModrinthResults(ModsTab, Result<Vec<ModrinthProject>, String>),
     ModrinthIcon(String, usize, usize, Vec<u8>),
     ModrinthInstalled(Result<String, String>),
     Progress(DownloadProgress),
@@ -140,6 +156,9 @@ pub struct MilwhyApp {
     pub total_ram_mb: u32,
     pub launcher_rss_mb: f32,
     last_rss_poll: Instant,
+    /// Memory use right after the last cleanup, `None` until it is measured again.
+    rss_after_cleanup: Option<f32>,
+    last_cleanup: Instant,
 
     pub version_tab: VersionTab,
     pub loader_only_stable: bool,
@@ -175,6 +194,7 @@ pub struct MilwhyApp {
     pub milwhy_friend_input: String,
     pub milwhy_friends_busy: bool,
     pub milwhy_session_restoring: bool,
+    milwhy_restore_failed_at: Option<Instant>,
     pub milwhy_friends_last_poll: Option<Instant>,
     pub milwhy_presence_last_push: Option<Instant>,
     pub active_server: Option<(String, u16)>,
@@ -222,6 +242,8 @@ pub struct MilwhyApp {
     pub crash_reports: Vec<CrashReportItem>,
     pub mod_search: String,
     pub last_scanned_instance: String,
+    /// Site of `mr_results`: `Modrinth` or `CurseForge`.
+    pub mr_source: ModsTab,
     pub mr_query: String,
     pub mr_project_type: String,
     pub mr_filter_by_profile: bool,
@@ -245,6 +267,9 @@ pub struct MilwhyApp {
     pub last_command_line: String,
     pub running_child: Option<Child>,
     pub running_version: Option<String>,
+    /// True once any build/version was launched in this launcher session.
+    /// Keeps fastfetch from reappearing after the game exits until restart.
+    pub game_started_once: bool,
     pub session_start: Option<Instant>,
     pub discord_rpc: DiscordRpcHandle,
     discord_launcher_start_ts: u64,
@@ -261,18 +286,49 @@ pub struct MilwhyApp {
     pub skin_textures: HashMap<String, TextureHandle>,
     pub custom_avatar_textures: HashMap<String, TextureHandle>,
     pub build_icon_textures: HashMap<String, TextureHandle>,
+    pub folder_icon_textures: HashMap<String, TextureHandle>,
+    pub folder_modal: Option<FolderDraft>,
+    pub theme_panel_open: bool,
     requested_skins: HashMap<String, bool>,
 
     logo_raw: (usize, usize, Vec<u8>),
     creeper_raw: (usize, usize, Vec<u8>),
     pub logo_tex: Option<TextureHandle>,
     pub creeper_tex: Option<TextureHandle>,
+    pub kitten_tex: Option<TextureHandle>,
 
     pub tx: Sender<BgEvent>,
     rx: Receiver<BgEvent>,
 
     pub toast: Option<Toast>,
-    pub last_theme: ThemeKind,
+    pub last_theme_sig: String,
+}
+
+fn theme_signature(cfg: &LauncherConfig) -> String {
+    let ct = &cfg.custom_theme;
+    let cols: Vec<String> = ct
+        .colors
+        .iter()
+        .take(crate::models::config::MAX_THEME_COLORS)
+        .map(|c| format!("{:02x}{:02x}{:02x}", c[0], c[1], c[2]))
+        .collect();
+    format!(
+        "{:?}|{}|{:02x}{:02x}{:02x}|{}|{}|{}|{:.3}|{}|{:02x}{:02x}{:02x}|{}",
+        cfg.theme,
+        ct.enabled as u8,
+        ct.accent[0],
+        ct.accent[1],
+        ct.accent[2],
+        ct.use_gradient as u8,
+        cols.join(","),
+        ct.animate as u8,
+        ct.safe_speed(),
+        ct.use_custom_bg as u8,
+        ct.bg[0],
+        ct.bg[1],
+        ct.bg[2],
+        ct.corner_radius
+    )
 }
 
 fn decode_embedded_png(bytes: &[u8]) -> (usize, usize, Vec<u8>) {
@@ -294,6 +350,7 @@ impl MilwhyApp {
             self.cfg.theme,
             p,
             true,
+            self.cfg.custom_theme.enabled,
         );
         let logo_img = ColorImage::from_rgba_unmultiplied([self.logo_raw.0, self.logo_raw.1], &logo_px);
         self.logo_tex = Some(ctx.load_texture("milwhy_logo_m", logo_img, TextureOptions::LINEAR));
@@ -305,6 +362,7 @@ impl MilwhyApp {
             self.cfg.theme,
             p,
             false,
+            self.cfg.custom_theme.enabled,
         );
         let creep_img = ColorImage::from_rgba_unmultiplied(
             [self.creeper_raw.0, self.creeper_raw.1],
@@ -328,7 +386,8 @@ impl MilwhyApp {
         let launcher_rss = launcher_rss_mb();
 
         let (tx, rx) = mpsc::channel();
-        let palette = Palette::from_theme(cfg.theme);
+        let last_theme_sig = theme_signature(&cfg);
+        let palette = Palette::from_config(&cfg, 0.0);
         apply_visuals(&cc.egui_ctx, &palette);
 
         let installed = scan_installed_versions(&cfg.game_dir_path());
@@ -344,7 +403,7 @@ impl MilwhyApp {
         };
         let mut app = Self {
             page: Page::Home,
-            last_theme: cfg.theme,
+            last_theme_sig,
             cfg,
             accounts,
             profiles,
@@ -355,6 +414,8 @@ impl MilwhyApp {
             total_ram_mb,
             launcher_rss_mb: launcher_rss,
             last_rss_poll: Instant::now(),
+            rss_after_cleanup: Some(0.0),
+            last_cleanup: Instant::now(),
             version_tab: VersionTab::Vanilla,
             loader_only_stable: true,
             fabric_catalog: Vec::new(),
@@ -388,6 +449,7 @@ impl MilwhyApp {
             milwhy_friend_input: String::new(),
             milwhy_friends_busy: false,
             milwhy_session_restoring: false,
+            milwhy_restore_failed_at: None,
             milwhy_friends_last_poll: None,
             milwhy_presence_last_push: None,
             active_server: None,
@@ -431,6 +493,7 @@ impl MilwhyApp {
             crash_reports: Vec::new(),
             mod_search: String::new(),
             last_scanned_instance: String::new(),
+            mr_source: ModsTab::Modrinth,
             mr_query: String::new(),
             mr_project_type: "mod".to_string(),
             mr_filter_by_profile: true,
@@ -452,6 +515,7 @@ impl MilwhyApp {
             last_command_line: String::new(),
             running_child: None,
             running_version: None,
+            game_started_once: false,
             session_start: None,
             discord_rpc: DiscordRpcHandle::spawn(),
             discord_launcher_start_ts: unix_now_secs(),
@@ -466,11 +530,15 @@ impl MilwhyApp {
             skin_textures: HashMap::new(),
             custom_avatar_textures: HashMap::new(),
             build_icon_textures: HashMap::new(),
+            folder_icon_textures: HashMap::new(),
+            folder_modal: None,
+            theme_panel_open: false,
             requested_skins: HashMap::new(),
             logo_raw,
             creeper_raw,
             logo_tex: None,
             creeper_tex: None,
+            kitten_tex: None,
             tx,
             rx,
             toast: None,
@@ -494,6 +562,7 @@ impl MilwhyApp {
         app.rebuild_theme_textures(&cc.egui_ctx, &palette);
         app.load_custom_avatars(&cc.egui_ctx);
         app.load_build_icons(&cc.egui_ctx);
+        app.load_folder_icons(&cc.egui_ctx);
         app.refresh_mods_cache();
         app.trigger_manifest_sync();
         app.request_selected_skins();
@@ -907,7 +976,10 @@ impl MilwhyApp {
             .map(|o| o.loader())
             .unwrap_or_else(|| ModLoader::detect(version_id));
         let eff_tab = if effective_loader == ModLoader::Vanilla
-            && matches!(tab, ModsTab::Installed | ModsTab::Modrinth)
+            && matches!(
+                tab,
+                ModsTab::Installed | ModsTab::Modrinth | ModsTab::CurseForge
+            )
         {
             ModsTab::Files
         } else {
@@ -915,7 +987,19 @@ impl MilwhyApp {
         };
         self.mods_tab = eff_tab;
         self.page = Page::Mods;
-        if eff_tab == ModsTab::Modrinth && self.mr_results.is_empty() && !self.mr_busy {
+        if matches!(eff_tab, ModsTab::Modrinth | ModsTab::CurseForge) {
+            self.open_mod_site(eff_tab);
+        }
+    }
+
+    pub fn open_mod_site(&mut self, site: ModsTab) {
+        self.mods_tab = site;
+        if self.mr_source != site {
+            self.mr_source = site;
+            self.mr_results.clear();
+            self.mr_error = None;
+        }
+        if self.mr_results.is_empty() {
             self.run_modrinth_search();
         }
     }
@@ -932,6 +1016,7 @@ impl MilwhyApp {
         }
         self.mr_busy = true;
         self.mr_error = None;
+        let source = self.mr_source;
         let query = self.mr_query.clone();
         let ptype = self.mr_project_type.clone();
         let (loader, mc_ver) = if self.mr_filter_by_profile {
@@ -941,15 +1026,13 @@ impl MilwhyApp {
         };
         let tx = self.tx.clone();
         thread::spawn(move || {
-            let res = search_projects(
-                &query,
-                &ptype,
-                loader.as_deref(),
-                mc_ver.as_deref(),
-                24,
-            )
-            .map(|r| r.hits);
-            let _ = tx.send(BgEvent::ModrinthResults(res));
+            let (loader, mc_ver) = (loader.as_deref(), mc_ver.as_deref());
+            let res = if source == ModsTab::CurseForge {
+                curseforge::search_projects(&query, &ptype, loader, mc_ver, 24)
+            } else {
+                search_projects(&query, &ptype, loader, mc_ver, 24).map(|r| r.hits)
+            };
+            let _ = tx.send(BgEvent::ModrinthResults(source, res));
         });
     }
 
@@ -958,6 +1041,7 @@ impl MilwhyApp {
             return;
         }
         self.mr_installing_id = Some(project.project_id.clone());
+        let source = self.mr_source;
         let pid = project.project_id.clone();
         let title = project.title.clone();
         let ptype = self.mr_project_type.clone();
@@ -969,7 +1053,12 @@ impl MilwhyApp {
         let inst_dir = self.active_instance_dir();
         let tx = self.tx.clone();
         thread::spawn(move || {
-            let res = install_latest_compatible(
+            let install = if source == ModsTab::CurseForge {
+                curseforge::install_latest_compatible
+            } else {
+                install_latest_compatible
+            };
+            let res = install(
                 &pid,
                 &ptype,
                 loader.as_deref(),
@@ -1123,6 +1212,125 @@ impl MilwhyApp {
         self.toast("Иконка сборки сброшена на блок травы", ToastKind::Info);
     }
 
+    pub fn load_folder_icons(&mut self, ctx: &egui::Context) {
+        let items: Vec<(String, String)> = self
+            .profiles
+            .folders
+            .iter()
+            .filter_map(|f| {
+                f.icon_path
+                    .as_deref()
+                    .filter(|s| !s.is_empty())
+                    .map(|p| (f.id.clone(), p.to_string()))
+            })
+            .collect();
+        for (folder_id, path_str) in items {
+            if let Some((w, h, rgba)) = load_avatar_rgba(std::path::Path::new(&path_str)) {
+                let ci = ColorImage::from_rgba_unmultiplied([w, h], &rgba);
+                let key = format!("folder_{}", folder_id);
+                let tex = ctx.load_texture(key, ci, TextureOptions::LINEAR);
+                self.folder_icon_textures.insert(folder_id, tex);
+            }
+        }
+    }
+
+    pub fn open_folder_modal(&mut self, builds: Vec<String>) {
+        let id = format!("f_{}", uuid::Uuid::new_v4().simple());
+        self.folder_modal = Some(FolderDraft {
+            id,
+            name: String::new(),
+            icon_path: None,
+            builds,
+            pick_busy: false,
+        });
+    }
+
+    pub fn pick_folder_icon(&mut self) {
+        let Some(draft) = self.folder_modal.as_mut() else {
+            return;
+        };
+        if draft.pick_busy {
+            return;
+        }
+        draft.pick_busy = true;
+        let draft_id = draft.id.clone();
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res = match pick_image_file() {
+                Some(src) => import_build_icon(&format!("foldericon_{}", draft_id), &src),
+                None => Err(String::new()),
+            };
+            let _ = tx.send(BgEvent::FolderIconPicked(draft_id, res));
+        });
+    }
+
+    pub fn submit_folder_modal(&mut self) {
+        let Some(mut draft) = self.folder_modal.take() else {
+            return;
+        };
+        let name = draft.name.trim().to_string();
+        if name.is_empty() {
+            self.folder_modal = Some(draft);
+            self.toast("Введите название папки", ToastKind::Error);
+            return;
+        }
+        if draft.builds.len() < 2 {
+            self.folder_modal = Some(draft);
+            self.toast("В папке должно быть минимум 2 сборки", ToastKind::Error);
+            return;
+        }
+        for b in &draft.builds {
+            self.profiles.remove_build_from_folders(b);
+        }
+        draft.builds.dedup();
+        self.profiles.folders.push(BuildFolder {
+            id: draft.id.clone(),
+            name: name.clone(),
+            icon_path: draft.icon_path,
+            builds: draft.builds,
+        });
+        self.save_profiles();
+        self.toast(format!("Папка «{}» создана", name), ToastKind::Success);
+    }
+
+    pub fn add_build_to_folder(&mut self, folder_id: &str, build_id: &str) {
+        if !self.profiles.folders.iter().any(|f| f.id == folder_id) {
+            return;
+        }
+        self.profiles.remove_build_from_folders(build_id);
+        if let Some(folder) = self.profiles.folder_mut(folder_id) {
+            folder.builds.push(build_id.to_string());
+        }
+        self.save_profiles();
+        self.toast("Сборка перемещена в папку", ToastKind::Success);
+    }
+
+    pub fn drop_build_on_build(&mut self, src: &str, target: &str) {
+        if src == target {
+            return;
+        }
+        if let Some(folder) = self.profiles.folder_of(target).cloned() {
+            self.add_build_to_folder(&folder.id, src);
+            return;
+        }
+        self.open_folder_modal(vec![src.to_string(), target.to_string()]);
+    }
+
+    pub fn remove_build_from_folder(&mut self, folder_id: &str, build_id: &str) {
+        if let Some(folder) = self.profiles.folder_mut(folder_id) {
+            folder.builds.retain(|b| b != build_id);
+        }
+        self.save_profiles();
+        self.toast("Сборка убрана из папки", ToastKind::Info);
+    }
+
+    pub fn delete_folder(&mut self, folder_id: &str) {
+        self.profiles.folders.retain(|f| f.id != folder_id);
+        self.folder_icon_textures.remove(folder_id);
+        self.save_profiles();
+        self.toast("Папка удалена, сборки возвращены в список", ToastKind::Info);
+    }
+
     pub fn request_selected_skins(&mut self) {
         let names: Vec<String> = self
             .accounts
@@ -1248,14 +1456,7 @@ impl MilwhyApp {
         self.milwhy_session_restoring = true;
         let tx = self.tx.clone();
         thread::spawn(move || {
-            let Some(saved_rt) = milwhy_api::load_refresh_token() else {
-                let _ = tx.send(BgEvent::MilwhySessionRestored(Err(
-                    milwhy_api::RefreshError::Transient("Нет токена".to_string()),
-                )));
-                return;
-            };
-            let res = milwhy_api::refresh_checked(&api_url, &saved_rt).map(|auth| {
-                let _ = milwhy_api::save_refresh_token(&auth.refresh_token);
+            let res = milwhy_api::restore_session(&api_url).map(|auth| {
                 let acc = milwhy_api::user_to_account(&auth.user);
                 (acc, auth.access_token, auth.refresh_token, auth.user)
             });
@@ -1282,7 +1483,6 @@ impl MilwhyApp {
                 milwhy_api::login(&api_url, &u, &password)
             }
             .map(|auth| {
-                let _ = milwhy_api::save_refresh_token(&auth.refresh_token);
                 let acc = milwhy_api::user_to_account(&auth.user);
                 (acc, auth.access_token, auth.refresh_token, auth.user)
             });
@@ -1290,22 +1490,37 @@ impl MilwhyApp {
         });
     }
 
+    /// Shows the login form again once the server no longer accepts the session.
+    fn drop_expired_milwhy_session(&mut self, error: &str) {
+        if error == milwhy_api::SESSION_EXPIRED {
+            self.milwhy_access_token = None;
+            self.milwhy_user = None;
+            self.milwhy_friends = FriendsResponse::default();
+        }
+    }
+
+    fn sync_milwhy_textures(&self, uuid: String) {
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            if let Err(e) = skin_server::sync_textures(&uuid, Duration::from_secs(60)) {
+                let _ = tx.send(BgEvent::Log(format!("[MILWHY] Скин и плащ не обновлены: {}", e)));
+            }
+        });
+    }
+
     pub fn start_milwhy_logout(&mut self) {
         let api_url = crate::core::milwhy_api::MILWHY_API_URL.to_string();
         let tx = self.tx.clone();
         thread::spawn(move || {
-            if let Some(rt) = milwhy_api::load_refresh_token() {
-                let _ = milwhy_api::logout(&api_url, &rt);
-            }
-            milwhy_api::delete_refresh_token();
+            milwhy_api::end_session(&api_url);
             let _ = tx.send(BgEvent::MilwhyLoggedOut);
         });
     }
 
     pub fn push_milwhy_presence(&mut self) {
-        let Some(token) = self.milwhy_access_token.clone() else {
+        if self.milwhy_access_token.is_none() {
             return;
-        };
+        }
         let api_url = crate::core::milwhy_api::MILWHY_API_URL.to_string();
         let in_game = self.running_child.is_some();
         let status = if in_game { "in_game" } else { "online" }.to_string();
@@ -1326,7 +1541,6 @@ impl MilwhyApp {
         thread::spawn(move || {
             let _ = milwhy_api::update_presence(
                 &api_url,
-                &token,
                 &status,
                 is_pub,
                 mc_ver.as_deref(),
@@ -1338,9 +1552,9 @@ impl MilwhyApp {
     }
 
     pub fn refresh_milwhy_friends(&mut self) {
-        let Some(token) = self.milwhy_access_token.clone() else {
+        if self.milwhy_access_token.is_none() {
             return;
-        };
+        }
         if self.milwhy_friends_busy {
             return;
         }
@@ -1349,15 +1563,15 @@ impl MilwhyApp {
         let api_url = crate::core::milwhy_api::MILWHY_API_URL.to_string();
         let tx = self.tx.clone();
         thread::spawn(move || {
-            let res = milwhy_api::fetch_friends(&api_url, &token);
+            let res = milwhy_api::fetch_friends(&api_url);
             let _ = tx.send(BgEvent::MilwhyFriendsLoaded(res));
         });
     }
 
     pub fn start_milwhy_friend_request(&mut self, username: String) {
-        let Some(token) = self.milwhy_access_token.clone() else {
+        if self.milwhy_access_token.is_none() {
             return;
-        };
+        }
         let u = username.trim().to_string();
         if u.is_empty() {
             self.toast("Введите ник друга", ToastKind::Error);
@@ -1366,45 +1580,45 @@ impl MilwhyApp {
         let api_url = crate::core::milwhy_api::MILWHY_API_URL.to_string();
         let tx = self.tx.clone();
         thread::spawn(move || {
-            let res = milwhy_api::send_friend_request(&api_url, &token, &u);
+            let res = milwhy_api::send_friend_request(&api_url, &u);
             let _ = tx.send(BgEvent::MilwhyFriendActionDone(res));
         });
     }
 
     pub fn start_milwhy_friend_accept(&mut self, req_id: i64) {
-        let Some(token) = self.milwhy_access_token.clone() else {
+        if self.milwhy_access_token.is_none() {
             return;
-        };
+        }
         let api_url = crate::core::milwhy_api::MILWHY_API_URL.to_string();
         let tx = self.tx.clone();
         thread::spawn(move || {
-            let res = milwhy_api::accept_friend_request(&api_url, &token, req_id)
+            let res = milwhy_api::accept_friend_request(&api_url, req_id)
                 .map(|_| "Заявка принята".to_string());
             let _ = tx.send(BgEvent::MilwhyFriendActionDone(res));
         });
     }
 
     pub fn start_milwhy_friend_reject(&mut self, req_id: i64) {
-        let Some(token) = self.milwhy_access_token.clone() else {
+        if self.milwhy_access_token.is_none() {
             return;
-        };
+        }
         let api_url = crate::core::milwhy_api::MILWHY_API_URL.to_string();
         let tx = self.tx.clone();
         thread::spawn(move || {
-            let res = milwhy_api::reject_friend_request(&api_url, &token, req_id)
+            let res = milwhy_api::reject_friend_request(&api_url, req_id)
                 .map(|_| "Заявка отклонена".to_string());
             let _ = tx.send(BgEvent::MilwhyFriendActionDone(res));
         });
     }
 
     pub fn start_milwhy_friend_delete(&mut self, friend_id: i64) {
-        let Some(token) = self.milwhy_access_token.clone() else {
+        if self.milwhy_access_token.is_none() {
             return;
-        };
+        }
         let api_url = crate::core::milwhy_api::MILWHY_API_URL.to_string();
         let tx = self.tx.clone();
         thread::spawn(move || {
-            let res = milwhy_api::delete_friend(&api_url, &token, friend_id)
+            let res = milwhy_api::delete_friend(&api_url, friend_id)
                 .map(|_| "Друг удалён".to_string());
             let _ = tx.send(BgEvent::MilwhyFriendActionDone(res));
         });
@@ -1614,6 +1828,15 @@ impl MilwhyApp {
             }
 
             let acc = account.unwrap();
+            if cfg.uses_milwhy_skins(&acc) {
+                // With a cached copy a sleeping backend must not delay the game.
+                let wait = if skin_server::is_cached(&acc.uuid) { 8 } else { 60 };
+                let ready = skin_server::sync_textures(&acc.uuid, Duration::from_secs(wait))
+                    .and(ensure_authlib_injector().map(|_| ()));
+                if let Err(e) = ready {
+                    let _ = tx.send(BgEvent::Log(format!("[MILWHY] Скин и плащ не обновлены: {}", e)));
+                }
+            }
             let cmd = build_launch_command(
                 &cfg,
                 &acc,
@@ -1685,6 +1908,9 @@ impl MilwhyApp {
                 self.active_server = None;
                 let ver = self.running_version.take().unwrap_or_default();
                 self.record_session_playtime(&ver);
+                if self.cfg.on_launch == OnLaunchAction::Exit && code.unwrap_or(0) == 0 {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
                 self.push_log(format!(
                     "[MILWHY] Игра ({}) завершилась с кодом {:?}",
                     ver, code
@@ -1760,6 +1986,7 @@ impl MilwhyApp {
                     self.milwhy_busy = false;
                     self.milwhy_password_input.clear();
                     self.milwhy_access_token = Some(access);
+                    self.sync_milwhy_textures(user.uuid.clone());
                     self.milwhy_user = Some(user);
                     let name = acc.username.clone();
                     self.accounts.accounts.retain(|a| a.id != acc.id);
@@ -1778,6 +2005,7 @@ impl MilwhyApp {
                 BgEvent::MilwhySessionRestored(Ok((acc, access, _refresh, user))) => {
                     self.milwhy_session_restoring = false;
                     self.milwhy_access_token = Some(access);
+                    self.sync_milwhy_textures(user.uuid.clone());
                     self.milwhy_user = Some(user);
                     if !self.accounts.accounts.iter().any(|a| a.id == acc.id) {
                         self.accounts.accounts.push(acc);
@@ -1789,12 +2017,12 @@ impl MilwhyApp {
                     self.milwhy_session_restoring = false;
                     match err {
                         milwhy_api::RefreshError::Unauthorized => {
-                            milwhy_api::delete_refresh_token();
                             self.milwhy_access_token = None;
                             self.milwhy_user = None;
                         }
                         milwhy_api::RefreshError::Transient(msg) => {
                             self.push_log(format!("[MILWHY-ACC] Сервер недоступен при автовходе: {}", msg));
+                            self.milwhy_restore_failed_at = Some(Instant::now());
                         }
                     }
                 }
@@ -1811,6 +2039,7 @@ impl MilwhyApp {
                 BgEvent::MilwhyFriendsLoaded(Err(e)) => {
                     self.milwhy_friends_busy = false;
                     self.push_log(format!("[ERR] Milwhy friends: {}", e));
+                    self.drop_expired_milwhy_session(&e);
                 }
                 BgEvent::MilwhyFriendActionDone(Ok(msg)) => {
                     self.milwhy_friend_input.clear();
@@ -1818,6 +2047,7 @@ impl MilwhyApp {
                     self.refresh_milwhy_friends();
                 }
                 BgEvent::MilwhyFriendActionDone(Err(e)) => {
+                    self.drop_expired_milwhy_session(&e);
                     self.toast(e, ToastKind::Error);
                 }
                 BgEvent::JavaDownloaded(major, Ok(path)) => {
@@ -1896,6 +2126,35 @@ impl MilwhyApp {
                 BgEvent::BuildIconImported(_, Err(e)) => {
                     self.toast(e, ToastKind::Error);
                 }
+                BgEvent::FolderIconPicked(draft_id, Ok((path, w, h, rgba))) => {
+                    let ci = ColorImage::from_rgba_unmultiplied([w, h], &rgba);
+                    let handle = ctx.load_texture(
+                        format!("folder_{}", draft_id),
+                        ci,
+                        TextureOptions::LINEAR,
+                    );
+                    self.folder_icon_textures.insert(draft_id.clone(), handle);
+                    if let Some(d) = self.folder_modal.as_mut() {
+                        if d.id == draft_id {
+                            d.icon_path = Some(path.clone());
+                            d.pick_busy = false;
+                        }
+                    }
+                    if let Some(f) = self.profiles.folders.iter_mut().find(|f| f.id == draft_id) {
+                        f.icon_path = Some(path);
+                        self.save_profiles();
+                    }
+                }
+                BgEvent::FolderIconPicked(draft_id, Err(e)) => {
+                    if let Some(d) = self.folder_modal.as_mut() {
+                        if d.id == draft_id {
+                            d.pick_busy = false;
+                        }
+                    }
+                    if !e.is_empty() {
+                        self.toast(e, ToastKind::Error);
+                    }
+                }
                 BgEvent::LoaderCatalogLoaded(loader, Ok(entries)) => {
                     if self.catalog_loading == Some(loader) {
                         self.catalog_loading = None;
@@ -1955,7 +2214,12 @@ impl MilwhyApp {
                     self.toast(e.clone(), ToastKind::Error);
                     self.push_log(format!("[ERR] {}", e));
                 }
-                BgEvent::ModrinthResults(Ok(hits)) => {
+                BgEvent::ModrinthResults(source, _) if source != self.mr_source => {
+                    // The user switched sites while the search was running.
+                    self.mr_busy = false;
+                    self.run_modrinth_search();
+                }
+                BgEvent::ModrinthResults(_, Ok(hits)) => {
                     self.mr_busy = false;
                     let icon_jobs: Vec<(String, String)> = hits
                         .iter()
@@ -1971,7 +2235,7 @@ impl MilwhyApp {
                         self.request_mr_icon(&pid, &url);
                     }
                 }
-                BgEvent::ModrinthResults(Err(e)) => {
+                BgEvent::ModrinthResults(_, Err(e)) => {
                     self.mr_busy = false;
                     self.mr_error = Some(e);
                 }
@@ -2018,6 +2282,7 @@ impl MilwhyApp {
                         Ok(child) => {
                             self.running_child = Some(child);
                             self.running_version = Some(ver.clone());
+                            self.game_started_once = true;
                             self.session_start = Some(Instant::now());
                             self.discord_game_start_ts = unix_now_secs();
                             self.sync_discord_rpc();
@@ -2033,9 +2298,17 @@ impl MilwhyApp {
                                     }
                                 }
                             });
+                            let needs_launcher = self
+                                .accounts
+                                .selected()
+                                .is_some_and(|a| self.cfg.uses_milwhy_skins(a));
                             match self.cfg.on_launch {
                                 OnLaunchAction::Keep => {}
                                 OnLaunchAction::Minimize => {
+                                    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                                }
+                                // The game loads the skin and cape from the launcher.
+                                OnLaunchAction::Exit if needs_launcher => {
                                     ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
                                 }
                                 OnLaunchAction::Exit => {
@@ -2227,6 +2500,159 @@ impl MilwhyApp {
         }
     }
 
+    fn show_folder_modal(&mut self, ctx: &egui::Context, p: &Palette) {
+        let Some(draft) = self.folder_modal.clone() else {
+            return;
+        };
+        let mut pick = false;
+        let mut create = false;
+        let mut cancel = false;
+        let icon_tex = self.folder_icon_textures.get(&draft.id).cloned();
+        let mut name = draft.name.clone();
+
+        egui::Window::new("folder_modal")
+            .title_bar(false)
+            .collapsible(false)
+            .resizable(false)
+            .order(egui::Order::Foreground)
+            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+            .default_width(420.0)
+            .frame(
+                egui::Frame::new()
+                    .fill(p.surface)
+                    .stroke(egui::Stroke::new(1.2_f32, p.border_bright))
+                    .corner_radius(egui::CornerRadius::same(p.radius.saturating_add(2).min(22)))
+                    .inner_margin(egui::Margin::same(22)),
+            )
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    let (ir, _) =
+                        ui.allocate_exact_size(Vec2::splat(30.0), egui::Sense::hover());
+                    ui.painter().rect_filled(
+                        ir,
+                        egui::CornerRadius::same(8),
+                        p.accent.gamma_multiply(0.18),
+                    );
+                    icons::draw(ui.painter(), ir.shrink(7.0), Icon::Folder, p.accent, 1.7);
+                    ui.label(
+                        egui::RichText::new("Новая папка сборок")
+                            .font(bold_font(16.0))
+                            .color(p.text),
+                    );
+                });
+                ui.add_space(12.0);
+                ui.label(egui::RichText::new("Название").size(11.0).color(p.text_dim));
+                if styled_input(ui, &mut name, ui.available_width(), false, p).changed() {
+                    if let Some(d) = self.folder_modal.as_mut() {
+                        d.name = name.clone();
+                    }
+                }
+                ui.add_space(10.0);
+                ui.label(egui::RichText::new("Картинка папки").size(11.0).color(p.text_dim));
+                ui.horizontal(|ui| {
+                    let (pr, _) =
+                        ui.allocate_exact_size(Vec2::splat(64.0), egui::Sense::hover());
+                    ui.painter().rect_filled(
+                        pr,
+                        egui::CornerRadius::same(12),
+                        p.card,
+                    );
+                    if let Some(tex) = &icon_tex {
+                        ui.painter().image(
+                            tex.id(),
+                            pr.shrink(4.0),
+                            egui::Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                            egui::Color32::WHITE,
+                        );
+                    } else {
+                        icons::draw(ui.painter(), pr.shrink(18.0), Icon::Image, p.text_muted, 1.6);
+                    }
+                    ui.painter().rect_stroke(
+                        pr,
+                        egui::CornerRadius::same(12),
+                        egui::Stroke::new(1.0_f32, p.border),
+                        egui::StrokeKind::Inside,
+                    );
+                    if action_button(
+                        ui,
+                        Some(Icon::Image),
+                        if draft.pick_busy {
+                            "Загрузка..."
+                        } else if icon_tex.is_some() {
+                            "Другая картинка"
+                        } else {
+                            "Выбрать картинку"
+                        },
+                        Vec2::new(168.0, 32.0),
+                        p.card,
+                        p.card_hover,
+                        p.text,
+                        Some(p.border_bright),
+                        !draft.pick_busy,
+                    )
+                    .clicked()
+                    {
+                        pick = true;
+                    }
+                });
+                ui.add_space(10.0);
+                ui.label(
+                    egui::RichText::new("Сборки в папке")
+                        .size(11.0)
+                        .color(p.text_dim),
+                );
+                ui.horizontal_wrapped(|ui| {
+                    for b in &draft.builds {
+                        draw_badge(ui, b, p.accent, p.accent_soft);
+                    }
+                });
+                ui.add_space(16.0);
+                ui.horizontal(|ui| {
+                    if action_button(
+                        ui,
+                        Some(Icon::Check),
+                        "Создать папку",
+                        Vec2::new(150.0, 34.0),
+                        p.accent,
+                        blend(p.accent, egui::Color32::WHITE, 0.14),
+                        p.accent_text,
+                        None,
+                        true,
+                    )
+                    .clicked()
+                    {
+                        create = true;
+                    }
+                    if action_button(
+                        ui,
+                        Some(Icon::Close),
+                        "Отмена",
+                        Vec2::new(104.0, 34.0),
+                        p.surface,
+                        p.card_hover,
+                        p.text_muted,
+                        Some(p.border_bright),
+                        true,
+                    )
+                    .clicked()
+                    {
+                        cancel = true;
+                    }
+                });
+            });
+
+        if pick {
+            self.pick_folder_icon();
+        } else if create {
+            if let Some(d) = self.folder_modal.as_mut() {
+                d.name = name;
+            }
+            self.submit_folder_modal();
+        } else if cancel {
+            self.folder_modal = None;
+        }
+    }
+
     fn show_delete_build_confirm_modal(&mut self, ctx: &egui::Context, p: &Palette) {
         let Some(target_id) = self.confirm_delete_build.clone() else {
             return;
@@ -2321,6 +2747,8 @@ impl MilwhyApp {
             match crate::core::mojang::delete_version(&self.cfg.game_dir_path(), &target_id) {
                 Ok(()) => {
                     self.profiles.profiles.remove(&target_id);
+                    self.profiles.remove_build_from_folders(&target_id);
+                    self.build_icon_textures.remove(&target_id);
                     self.save_profiles();
                     if self.cfg.selected_version.as_deref() == Some(target_id.as_str()) {
                         self.cfg.selected_version = None;
@@ -2507,15 +2935,43 @@ impl eframe::App for MilwhyApp {
             self.push_milwhy_presence();
         }
 
-        let p = Palette::from_theme(self.cfg.theme);
-        if self.last_theme != self.cfg.theme {
+        if self
+            .milwhy_restore_failed_at
+            .is_some_and(|t| t.elapsed() > Duration::from_secs(15))
+        {
+            self.milwhy_restore_failed_at = None;
+            if self.milwhy_access_token.is_none() {
+                self.restore_milwhy_session();
+            }
+        }
+
+        let now_time = ctx.input(|i| i.time);
+        let p = Palette::from_config(&self.cfg, now_time);
+        let sig = theme_signature(&self.cfg);
+        if self.last_theme_sig != sig {
             apply_visuals(ctx, &p);
             self.rebuild_theme_textures(ctx, &p);
-            self.last_theme = self.cfg.theme;
+            self.last_theme_sig = sig;
         }
 
         if self.last_rss_poll.elapsed() > Duration::from_millis(1500) {
             self.launcher_rss_mb = launcher_rss_mb();
+            match self.rss_after_cleanup {
+                None => self.rss_after_cleanup = Some(self.launcher_rss_mb),
+                // Windows moves every page out, so pages in use return for a while afterwards:
+                // the pause keeps that from starting the next cleanup.
+                Some(base)
+                    if self.launcher_rss_mb > base + 4.0
+                        && (!cfg!(windows)
+                            || self.last_cleanup.elapsed() > Duration::from_secs(30)
+                            || base == 0.0) =>
+                {
+                    self.last_cleanup = Instant::now();
+                    thread::spawn(crate::core::memory::release_unused);
+                    self.rss_after_cleanup = None;
+                }
+                Some(_) => {}
+            }
             self.last_rss_poll = Instant::now();
         }
 
@@ -2544,6 +3000,13 @@ impl eframe::App for MilwhyApp {
             || self.running_child.is_some()
         {
             ctx.request_repaint_after(Duration::from_millis(50));
+        } else if self.cfg.custom_theme.enabled
+            && self.cfg.custom_theme.animate
+            && self.cfg.custom_theme.use_gradient
+        {
+            ctx.request_repaint_after(Duration::from_millis(33));
+        } else if self.page == Page::Console && self.running_child.is_none() {
+            ctx.request_repaint_after(Duration::from_millis(33));
         } else if self.page == Page::Home && self.cfg.animated_banner {
             ctx.request_repaint_after(Duration::from_millis(33));
         } else {
@@ -2590,6 +3053,9 @@ impl eframe::App for MilwhyApp {
         }
         if self.edit_modal_open {
             ui::versions::show_edit_profile_modal(self, ctx, &p);
+        }
+        if self.folder_modal.is_some() {
+            self.show_folder_modal(ctx, &p);
         }
         if self.confirm_delete_build.is_some() {
             self.show_delete_build_confirm_modal(ctx, &p);

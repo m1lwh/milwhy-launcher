@@ -54,6 +54,61 @@
   window.addEventListener("scroll", updateRail, { passive: true });
   updateRail();
 
+  (function setupAutoDownload() {
+    var base = "https://github.com/m1lwh/milwhy-launcher/releases/latest/download/";
+    var ua = (navigator.userAgent || "").toLowerCase();
+    var plat = (navigator.platform || "").toLowerCase();
+    var target = {
+      url: "https://github.com/m1lwh/milwhy-launcher/releases/latest",
+      label: "Скачать 0.1.0",
+      meta: "GitHub Releases · v0.1.0"
+    };
+
+    if (ua.indexOf("win") !== -1 || plat.indexOf("win") !== -1) {
+      target = {
+        url: base + "MilwhyLauncher-Setup-0.1.0-x64.exe",
+        label: "Скачать для Windows (.exe)",
+        meta: "Windows x64 · Установщик .exe"
+      };
+    } else if (ua.indexOf("mac") !== -1 || plat.indexOf("mac") !== -1) {
+      target = {
+        url: base + "MilwhyLauncher-0.1.0-macOS.dmg",
+        label: "Скачать для macOS (.dmg)",
+        meta: "macOS · Образ .dmg"
+      };
+    } else if (
+      ua.indexOf("ubuntu") !== -1 ||
+      ua.indexOf("debian") !== -1 ||
+      ua.indexOf("linux mint") !== -1 ||
+      ua.indexOf("pop!_os") !== -1 ||
+      ua.indexOf("elementary") !== -1 ||
+      ua.indexOf("kali") !== -1
+    ) {
+      target = {
+        url: base + "milwhy-launcher_0.1.0_amd64.deb",
+        label: "Скачать для Debian (.deb)",
+        meta: "Debian / Ubuntu x86_64 · .deb"
+      };
+    } else if (ua.indexOf("linux") !== -1 || ua.indexOf("x11") !== -1) {
+      target = {
+        url: base + "milwhy-launcher-0.1.0-linux-x86_64.tar.gz",
+        label: "Скачать для Linux (.tar.gz)",
+        meta: "Linux x86_64 · .tar.gz + install.sh"
+      };
+    }
+
+    document.querySelectorAll("[data-auto-download]").forEach(function (el) {
+      el.setAttribute("href", target.url);
+      if (el.id === "auto-download-btn") {
+        el.textContent = target.label;
+      }
+    });
+    var metaEl = document.getElementById("auto-download-meta");
+    if (metaEl) {
+      metaEl.textContent = target.meta;
+    }
+  })();
+
   var shots = [
     {
       id: "home",

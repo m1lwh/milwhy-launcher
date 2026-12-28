@@ -1,7 +1,12 @@
 (function () {
   var API = (window.MILWHY_API_CONFIG && window.MILWHY_API_CONFIG.baseUrl) || "http://127.0.0.1:8000";
+  var LEGACY_RT_KEY = "milwhy_refresh_token";
+  var LEGACY_USER_KEY = "milwhy_cached_user";
+
   var accessToken = null;
+  var refreshInFlight = null;
   var allUsers = [];
+  var moderationItems = [];
 
   var noticeEl = document.getElementById("adm-notice");
   var gateEl = document.getElementById("adm-gate");
@@ -10,6 +15,13 @@
   var tbodyEl = document.getElementById("adm-tbody");
   var searchEl = document.getElementById("adm-search");
   var refreshBtn = document.getElementById("adm-refresh");
+  var modEl = document.getElementById("adm-moderation");
+  var modCountEl = document.getElementById("adm-mod-count");
+
+  try {
+    localStorage.removeItem(LEGACY_RT_KEY);
+    localStorage.removeItem(LEGACY_USER_KEY);
+  } catch (e) {}
 
   function notify(msg, isError) {
     if (!noticeEl) return;
@@ -29,52 +41,161 @@
     });
   }
 
-  var RT_KEY = "milwhy_refresh_token";
-  var USER_KEY = "milwhy_cached_user";
-
-  async function tryRefresh() {
-    var rt = "";
-    try {
-      rt = localStorage.getItem(RT_KEY) || "";
-    } catch (e) {}
-    try {
-      var r = await fetch(API + "/auth/refresh", {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: rt ? JSON.stringify({ refresh_token: rt }) : "{}"
-      });
-      if (r.status === 401) {
-        try {
-          localStorage.removeItem(RT_KEY);
-          localStorage.removeItem(USER_KEY);
-        } catch (e) {}
-        return null;
-      }
-      if (!r.ok) return null;
-      var data = await r.json();
-      accessToken = data.access_token;
-      try {
-        if (data.refresh_token) localStorage.setItem(RT_KEY, data.refresh_token);
-        if (data.user) localStorage.setItem(USER_KEY, JSON.stringify(data.user));
-      } catch (e) {}
-      return data.user || null;
-    } catch (e) {
-      return null;
-    }
-  }
-
   function esc(v) {
     return String(v == null ? "" : v).replace(/[&<>"']/g, function (c) {
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
     });
   }
 
+  function tryRefresh() {
+    if (refreshInFlight) return refreshInFlight;
+    refreshInFlight = (async function () {
+      try {
+        var r = await fetch(API + "/auth/refresh", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: "{}"
+        });
+        if (!r.ok) {
+          accessToken = null;
+          return null;
+        }
+        var data = await r.json().catch(function () { return {}; });
+        accessToken = data.access_token || null;
+        return data.user || null;
+      } catch (e) {
+        return null;
+      }
+    })();
+    refreshInFlight.finally(function () {
+      refreshInFlight = null;
+    });
+    return refreshInFlight;
+  }
+
+  function showGate() {
+    accessToken = null;
+    panelEl.style.display = "none";
+    gateEl.style.display = "block";
+  }
+
+  async function adminFetch(path, opts) {
+    var o = Object.assign({ credentials: "omit" }, opts || {});
+    o.headers = Object.assign({}, o.headers || {});
+    if (accessToken) o.headers.Authorization = "Bearer " + accessToken;
+    var res = await fetch(API + path, o);
+    if (res.status === 401) {
+      var user = await tryRefresh();
+      if (user && user.is_admin && accessToken) {
+        o.headers.Authorization = "Bearer " + accessToken;
+        res = await fetch(API + path, o);
+      }
+    }
+    if (res.status === 401 || res.status === 403) {
+      showGate();
+    }
+    return res;
+  }
+
   function renderStats(stats) {
     statsEl.innerHTML =
       '<div class="kpi-cell"><div class="fact-num">' + esc(stats.total_users) + '</div><div class="fact-label">Пользователей</div></div>' +
       '<div class="kpi-cell"><div class="fact-num">' + esc(stats.custom_skins_count) + '</div><div class="fact-label">Свой скин</div></div>' +
-      '<div class="kpi-cell"><div class="fact-num">' + esc(stats.friendships_count) + '</div><div class="fact-label">Пар друзей</div></div>';
+      '<div class="kpi-cell"><div class="fact-num">' + esc(stats.friendships_count) + '</div><div class="fact-label">Пар друзей</div></div>' +
+      '<div class="kpi-cell"><div class="fact-num">' + esc(stats.pending_moderation || 0) + '</div><div class="fact-label">На модерации</div></div>';
+  }
+
+  function renderModeration() {
+    modEl.textContent = "";
+    if (modCountEl) {
+      modCountEl.textContent = "В очереди: " + moderationItems.length;
+    }
+    if (!moderationItems.length) {
+      var empty = document.createElement("p");
+      empty.className = "muted-note";
+      empty.textContent = "Очередь пуста. Новые аватарки и обложки появятся здесь после загрузки.";
+      modEl.appendChild(empty);
+      return;
+    }
+    moderationItems.forEach(function (item) {
+      var card = document.createElement("div");
+      card.className = "mod-card";
+
+      var previewWrap = document.createElement("div");
+      previewWrap.className = "mod-preview " + (item.kind === "avatar" ? "mod-preview-avatar" : "mod-preview-cover");
+      var img = document.createElement("img");
+      if (typeof item.preview === "string" && item.preview.indexOf("data:image/") === 0) {
+        img.src = item.preview;
+      }
+      img.alt = item.kind === "avatar" ? "Аватарка на модерации" : "Обложка на модерации";
+      img.loading = "lazy";
+      previewWrap.appendChild(img);
+
+      var body = document.createElement("div");
+      body.className = "mod-body";
+
+      var meta = document.createElement("div");
+      meta.className = "mod-meta";
+      var kind = document.createElement("span");
+      kind.className = "dm-tag dm-tag-van";
+      kind.textContent = item.kind === "avatar" ? "Аватарка" : "Обложка";
+      var user = document.createElement("strong");
+      user.textContent = item.username;
+      var when = document.createElement("span");
+      when.className = "mono mod-date";
+      when.textContent = fmtDate(item.uploaded_at);
+      meta.appendChild(kind);
+      meta.appendChild(user);
+      meta.appendChild(when);
+
+      var actions = document.createElement("div");
+      actions.className = "mod-actions";
+      var approve = document.createElement("button");
+      approve.type = "button";
+      approve.className = "btn btn-sm btn-primary";
+      approve.textContent = "Одобрить";
+      approve.addEventListener("click", function () {
+        decideModeration(item, "approve", approve);
+      });
+      var reject = document.createElement("button");
+      reject.type = "button";
+      reject.className = "btn btn-sm btn-danger";
+      reject.textContent = "Отклонить";
+      reject.addEventListener("click", function () {
+        decideModeration(item, "reject", reject);
+      });
+      actions.appendChild(approve);
+      actions.appendChild(reject);
+
+      body.appendChild(meta);
+      body.appendChild(actions);
+      card.appendChild(previewWrap);
+      card.appendChild(body);
+      modEl.appendChild(card);
+    });
+  }
+
+  async function decideModeration(item, action, btn) {
+    btn.disabled = true;
+    try {
+      var r = await adminFetch(
+        "/admin/moderation/" + encodeURIComponent(item.user_id) + "/" + encodeURIComponent(item.kind) + "/" + action,
+        { method: "POST" }
+      );
+      if (r.status === 401 || r.status === 403) return;
+      var data = await r.json().catch(function () { return {}; });
+      if (!r.ok) {
+        notify(data.detail || "Не удалось выполнить действие", true);
+        btn.disabled = false;
+        return;
+      }
+      notify(action === "approve" ? "Изображение одобрено" : "Изображение отклонено", false);
+      await loadAll();
+    } catch (e) {
+      notify("Ошибка сети", true);
+      btn.disabled = false;
+    }
   }
 
   function renderTable() {
@@ -111,54 +232,63 @@
         var uid = btn.getAttribute("data-del-user");
         var uname = btn.getAttribute("data-del-name");
         if (!confirm("Удалить пользователя " + uname + "?")) return;
-        var r = await fetch(API + "/admin/users/" + uid, {
-          method: "DELETE",
-          credentials: "include",
-          headers: { Authorization: "Bearer " + accessToken }
-        });
+        var r = await adminFetch("/admin/users/" + encodeURIComponent(uid), { method: "DELETE" });
+        if (r.status === 401 || r.status === 403) return;
         if (!r.ok) {
           var err = await r.json().catch(function () { return {}; });
           notify(err.detail || "Ошибка удаления", true);
           return;
         }
         notify("Пользователь удалён", false);
-        loadUsers();
+        await loadAll();
       });
     });
   }
 
   async function loadUsers() {
-    var r = await fetch(API + "/admin/users", {
-      credentials: "include",
-      headers: { Authorization: "Bearer " + accessToken }
-    });
-    if (r.status === 403 || r.status === 401) {
-      panelEl.style.display = "none";
-      gateEl.style.display = "block";
-      return;
-    }
+    var r = await adminFetch("/admin/users");
+    if (r.status === 401 || r.status === 403) return;
     if (!r.ok) {
-      notify("Ошибка загрузки", true);
+      notify("Ошибка загрузки пользователей", true);
       return;
     }
     var data = await r.json();
     allUsers = data.users || [];
     gateEl.style.display = "none";
     panelEl.style.display = "block";
-    renderStats(data.stats);
+    renderStats(data.stats || {});
     renderTable();
   }
 
+  async function loadModeration() {
+    var r = await adminFetch("/admin/moderation");
+    if (r.status === 401 || r.status === 403) return;
+    if (!r.ok) {
+      notify("Ошибка загрузки очереди модерации", true);
+      return;
+    }
+    var data = await r.json();
+    moderationItems = data.items || [];
+    renderModeration();
+  }
+
+  async function loadAll() {
+    await Promise.all([loadUsers(), loadModeration()]);
+  }
+
   if (searchEl) searchEl.addEventListener("input", renderTable);
-  if (refreshBtn) refreshBtn.addEventListener("click", loadUsers);
+  if (refreshBtn) refreshBtn.addEventListener("click", function () {
+    loadAll();
+  });
 
   (async function boot() {
     var user = await tryRefresh();
-    if (!user || !user.is_admin) {
-      gateEl.style.display = "block";
-      panelEl.style.display = "none";
+    if (!user || !user.is_admin || !accessToken) {
+      showGate();
       return;
     }
-    loadUsers();
+    gateEl.style.display = "none";
+    panelEl.style.display = "block";
+    await loadAll();
   })();
 })();

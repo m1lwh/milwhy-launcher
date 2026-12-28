@@ -5,7 +5,7 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 const MODRINTH_API: &str = "https://api.modrinth.com/v2";
-const USER_AGENT: &str = "MilwhyLauncher/0.1 (milwhy-launcher)";
+pub const USER_AGENT: &str = "MilwhyLauncher/0.1 (milwhy-launcher)";
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct ModrinthSearchResponse {
@@ -114,7 +114,20 @@ pub fn install_latest_compatible(
         .find(|f| f.primary)
         .or_else(|| best_ver.files.first())
         .ok_or_else(|| "В релизе нет файлов для скачивания".to_string())?;
+    download_to_instance(&file.url, &file.filename, project_type, instance_dir)
+}
 
+/// Saves a mod, resource pack or shader into its folder of the build.
+pub fn download_to_instance(
+    url: &str,
+    filename: &str,
+    project_type: &str,
+    instance_dir: &Path,
+) -> Result<String, String> {
+    // The name comes from the network: keep it inside the target folder.
+    if filename.is_empty() || filename.starts_with('.') || filename.contains(['/', '\\', ':']) {
+        return Err(format!("Недопустимое имя файла: {}", filename));
+    }
     let subdir = match project_type {
         "resourcepack" => "resourcepacks",
         "shader" => "shaderpacks",
@@ -122,44 +135,43 @@ pub fn install_latest_compatible(
     };
     let target_dir = instance_dir.join(subdir);
     fs::create_dir_all(&target_dir).map_err(|e| e.to_string())?;
-    let dest: PathBuf = target_dir.join(&file.filename);
+    let dest: PathBuf = target_dir.join(filename);
     let tmp = dest.with_extension("part");
 
-    let dl = ureq::get(&file.url)
+    let dl = ureq::get(url)
         .set("User-Agent", USER_AGENT)
         .call()
-        .map_err(|e| format!("Ошибка загрузки {}: {}", file.filename, e))?;
+        .map_err(|e| format!("Ошибка загрузки {}: {}", filename, e))?;
     let mut reader = dl.into_reader();
     let mut out = fs::File::create(&tmp).map_err(|e| e.to_string())?;
     io::copy(&mut reader, &mut out).map_err(|e| e.to_string())?;
     drop(out);
     fs::rename(&tmp, &dest).map_err(|e| e.to_string())?;
-    Ok(file.filename.clone())
+    Ok(filename.to_string())
 }
 
 pub fn fetch_project_icon_rgba(project_id: &str, icon_url: &str) -> Result<(usize, usize, Vec<u8>), String> {
     let cache = mod_icons_cache_dir();
     let _ = fs::create_dir_all(&cache);
     let cached = cache.join(format!("{}.png", project_id));
-    let bytes = if cached.is_file() {
-        fs::read(&cached).map_err(|e| e.to_string())?
-    } else {
-        let resp = ureq::get(icon_url)
-            .set("User-Agent", USER_AGENT)
-            .call()
-            .map_err(|e| e.to_string())?;
-        let mut buf = Vec::new();
-        resp.into_reader()
-            .take(512 * 1024)
-            .read_to_end(&mut buf)
-            .map_err(|e| e.to_string())?;
-        if !buf.is_empty() {
+    let img = match fs::read(&cached).ok().and_then(|b| image::load_from_memory(&b).ok()) {
+        Some(img) => img,
+        None => {
+            let resp = ureq::get(icon_url)
+                .set("User-Agent", USER_AGENT)
+                .call()
+                .map_err(|e| e.to_string())?;
+            let mut buf = Vec::new();
+            resp.into_reader()
+                .take(4 * 1024 * 1024)
+                .read_to_end(&mut buf)
+                .map_err(|e| e.to_string())?;
+            let img = image::load_from_memory(&buf).map_err(|e| e.to_string())?;
             let _ = fs::write(&cached, &buf);
+            img
         }
-        buf
     };
-    let img = image::load_from_memory(&bytes)
-        .map_err(|e| e.to_string())?
+    let img = img
         .resize_exact(48, 48, image::imageops::FilterType::Triangle)
         .to_rgba8();
     Ok((48, 48, img.into_raw()))
@@ -175,7 +187,7 @@ pub fn format_downloads(n: u64) -> String {
     }
 }
 
-fn urlencode(s: &str) -> String {
+pub fn urlencode(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
         match b {
@@ -187,4 +199,43 @@ fn urlencode(s: &str) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Modrinth serves most icons as WebP, CurseForge also has JPEG and GIF.
+    #[test]
+    fn icon_formats_of_both_sites_are_decoded() {
+        use image::ImageFormat::{Gif, Jpeg, Png, WebP};
+        for fmt in [Png, Jpeg, WebP, Gif] {
+            assert!(fmt.reading_enabled(), "{fmt:?}");
+        }
+    }
+
+    #[test]
+    fn file_names_cannot_escape_the_mods_folder() {
+        for bad in ["", "../a.jar", "a/b.jar", "..\\a.jar", "C:a.jar", ".."] {
+            let res = download_to_instance("http://127.0.0.1:1/", bad, "mod", Path::new("/nonexistent"));
+            assert!(res.unwrap_err().contains("Недопустимое"), "{bad}");
+        }
+    }
+
+    /// Network check: `cargo test -- --ignored`.
+    #[test]
+    #[ignore]
+    fn live_popular_icons_load() {
+        let hits = search_projects("", "mod", None, None, 24).unwrap().hits;
+        let failed: Vec<_> = hits
+            .iter()
+            .filter_map(|h| h.icon_url.as_deref())
+            .filter_map(|u| {
+                let mut buf = Vec::new();
+                ureq::get(u).call().ok()?.into_reader().read_to_end(&mut buf).ok()?;
+                image::load_from_memory(&buf).err().map(|e| format!("{u}: {e}"))
+            })
+            .collect();
+        assert!(failed.is_empty(), "{failed:?}");
+    }
 }

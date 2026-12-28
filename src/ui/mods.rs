@@ -140,6 +140,7 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
             vec![
                 (ModsTab::Installed, "Моды", Icon::Mods),
                 (ModsTab::Modrinth, "Modrinth", Icon::Download),
+                (ModsTab::CurseForge, "CurseForge", Icon::Download),
                 (ModsTab::Files, "Файлы", Icon::Folder),
                 (ModsTab::Settings, "Параметры", Icon::Sliders),
             ]
@@ -184,11 +185,10 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
             if resp.clicked() {
                 if tab == ModsTab::Settings && app.edit_draft.is_none() && !active_id.is_empty() {
                     app.open_build(&active_id, ModsTab::Settings);
+                } else if matches!(tab, ModsTab::Modrinth | ModsTab::CurseForge) {
+                    app.open_mod_site(tab);
                 } else {
                     app.mods_tab = tab;
-                    if tab == ModsTab::Modrinth && app.mr_results.is_empty() && !app.mr_busy {
-                        app.run_modrinth_search();
-                    }
                 }
             }
         }
@@ -198,7 +198,7 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
 
     match app.mods_tab {
         ModsTab::Installed if !is_vanilla => show_installed_mods(app, ui, p, s),
-        ModsTab::Modrinth if !is_vanilla => show_modrinth_browser(app, ui, p),
+        ModsTab::Modrinth | ModsTab::CurseForge if !is_vanilla => show_modrinth_browser(app, ui, p),
         ModsTab::Files => show_in_launcher_files_viewer(app, ui, p, is_vanilla),
         _ => show_inline_settings(app, ui, p),
     }
@@ -1104,10 +1104,7 @@ fn show_installed_mods(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &
                         )
                         .clicked()
                         {
-                            app.mods_tab = ModsTab::Modrinth;
-                            if app.mr_results.is_empty() {
-                                app.run_modrinth_search();
-                            }
+                            app.open_mod_site(ModsTab::Modrinth);
                         }
                     });
                 });

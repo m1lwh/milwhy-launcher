@@ -1,4 +1,7 @@
+import base64
+import hashlib
 import io
+import json
 import os
 import tempfile
 
@@ -14,11 +17,22 @@ from fastapi.testclient import TestClient
 from app.main import app
 
 
-def make_png(w: int, h: int) -> bytes:
-    img = Image.new("RGBA", (w, h), (31, 145, 90, 255))
+def make_image(w: int, h: int, fmt: str = "PNG", color=(31, 145, 90, 255)) -> bytes:
+    img = Image.new("RGBA", (w, h), color)
     buf = io.BytesIO()
-    img.save(buf, format="PNG")
+    if fmt == "JPEG":
+        img.convert("RGB").save(buf, format="JPEG")
+    else:
+        img.save(buf, format=fmt)
     return buf.getvalue()
+
+
+def make_png(w: int, h: int) -> bytes:
+    return make_image(w, h)
+
+
+def auth(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
 
 
 def main() -> None:
@@ -36,6 +50,8 @@ def main() -> None:
         alice = ra.json()
         ta = alice["access_token"]
         rfa = alice["refresh_token"]
+        assert alice["user"]["profile_visibility"] == "public", alice
+        assert alice["user"]["avatar_url"] is None and alice["user"]["cover_url"] is None
 
         # Case-insensitive duplicate rejected
         rd = client.post("/auth/register", json={"username": "alice_01", "password": "Password123"})
@@ -44,6 +60,15 @@ def main() -> None:
         rb = client.post("/auth/register", json={"username": "Bob_02", "password": "Password456"})
         assert rb.status_code == 201, rb.text
         tb = rb.json()["access_token"]
+
+        rc = client.post("/auth/register", json={"username": "Carol_03", "password": "Password789"})
+        assert rc.status_code == 201, rc.text
+        tc = rc.json()["access_token"]
+
+        radm = client.post("/auth/register", json={"username": "m1lwh", "password": "AdminPass123"})
+        assert radm.status_code == 201, radm.text
+        assert radm.json()["user"]["is_admin"] is True
+        tadmin = radm.json()["access_token"]
 
         # Refresh token rotation + reuse detection
         rr = client.post("/auth/refresh", json={"refresh_token": rfa})
@@ -63,11 +88,27 @@ def main() -> None:
         rl = client.post("/auth/login", json={"username": "alice_01", "password": "Password123"})
         assert rl.status_code == 200, rl.text
         ta = rl.json()["access_token"]
+        rfa3 = rl.json()["refresh_token"]
+
+        # Cookie-only refresh rejects cross-site origin, accepts allowed origin
+        r_bad_origin = client.post(
+            "/auth/refresh",
+            cookies={"milwhy_refresh": rfa3},
+            headers={"Origin": "https://evil.example"},
+        )
+        assert r_bad_origin.status_code == 403, r_bad_origin.text
+        r_ok_origin = client.post(
+            "/auth/refresh",
+            cookies={"milwhy_refresh": rfa3},
+            headers={"Origin": "http://127.0.0.1:4173"},
+        )
+        assert r_ok_origin.status_code == 200, r_ok_origin.text
+        ta = r_ok_origin.json()["access_token"]
 
         # Reject fake PNG
         r_bad = client.post(
             "/me/skin",
-            headers={"Authorization": f"Bearer {ta}"},
+            headers=auth(ta),
             files={"file": ("skin.png", b"NOT_A_PNG_DATA", "image/png")},
             data={"model": "slim", "kind": "skin"},
         )
@@ -76,7 +117,7 @@ def main() -> None:
         # Reject wrong dimensions
         r_dim = client.post(
             "/me/skin",
-            headers={"Authorization": f"Bearer {ta}"},
+            headers=auth(ta),
             files={"file": ("skin.png", make_png(32, 32), "image/png")},
             data={"model": "slim", "kind": "skin"},
         )
@@ -85,7 +126,7 @@ def main() -> None:
         # Accept valid 64x64 PNG
         r_ok = client.post(
             "/me/skin",
-            headers={"Authorization": f"Bearer {ta}"},
+            headers=auth(ta),
             files={"file": ("skin.png", make_png(64, 64), "image/png")},
             data={"model": "slim", "kind": "skin"},
         )
@@ -97,24 +138,191 @@ def main() -> None:
         r_tex = client.get("/users/alice_01/textures")
         assert r_tex.status_code == 200 and r_tex.json()["skin_model"] == "slim", r_tex.text
 
+        # Profile fields and validation
+        r_bad_vis = client.patch(
+            "/me/profile", headers=auth(ta), json={"profile_visibility": "everyone"}
+        )
+        assert r_bad_vis.status_code == 400, r_bad_vis.text
+        r_prof = client.patch(
+            "/me/profile",
+            headers=auth(ta),
+            json={
+                "status": "Строю <b>базу</b>",
+                "bio": "Описание\nв две строки",
+                "profile_visibility": "public",
+                "allow_friend_requests": True,
+            },
+        )
+        assert r_prof.status_code == 200, r_prof.text
+        pdata = r_prof.json()
+        assert pdata["profile_status"] == "Строю <b>базу</b>", pdata
+        assert pdata["profile_bio"] == "Описание\nв две строки", pdata
+
+        # Avatar / cover upload + moderation
+        r_fake_avatar = client.post(
+            "/me/profile/avatar",
+            headers=auth(ta),
+            files={"file": ("a.png", b"not image", "image/png")},
+        )
+        assert r_fake_avatar.status_code == 400, r_fake_avatar.text
+        r_av = client.post(
+            "/me/profile/avatar",
+            headers=auth(ta),
+            files={"file": ("a.png", make_png(300, 200), "image/png")},
+        )
+        assert r_av.status_code == 200 and r_av.json()["avatar_status"] == "pending", r_av.text
+        assert r_av.json()["avatar_url"] is None, r_av.text
+        r_cov = client.post(
+            "/me/profile/cover",
+            headers=auth(ta),
+            files={"file": ("c.jpg", make_image(900, 900, "JPEG"), "image/jpeg")},
+        )
+        assert r_cov.status_code == 200 and r_cov.json()["cover_status"] == "pending", r_cov.text
+
+        # Non-admin cannot see moderation queue
+        assert client.get("/admin/moderation", headers=auth(tb)).status_code == 403
+        r_mod = client.get("/admin/moderation", headers=auth(tadmin))
+        assert r_mod.status_code == 200, r_mod.text
+        items = r_mod.json()["items"]
+        alice_items = [i for i in items if i["username"] == "Alice_01"]
+        assert {i["kind"] for i in alice_items} == {"avatar", "cover"}, alice_items
+        alice_id = alice["user"]["id"]
+
+        r_app = client.post(f"/admin/moderation/{alice_id}/avatar/approve", headers=auth(tadmin))
+        assert r_app.status_code == 200 and r_app.json()["approved"] is True, r_app.text
+        r_rej = client.post(f"/admin/moderation/{alice_id}/cover/reject", headers=auth(tadmin))
+        assert r_rej.status_code == 200 and r_rej.json()["approved"] is False, r_rej.text
+        assert client.post(f"/admin/moderation/{alice_id}/avatar/approve", headers=auth(tadmin)).status_code == 404
+
+        me = client.get("/me", headers=auth(ta)).json()
+        assert me["avatar_url"] and "?v=" in me["avatar_url"], me
+        assert me["cover_url"] is None, me
+        assert me["avatar_status"] == "approved" and me["cover_status"] == "rejected", me
+
+        r_img = client.get(f"/users/Alice_01/avatar")
+        assert r_img.status_code == 200 and r_img.headers["content-type"].startswith("image/png")
+        img = Image.open(io.BytesIO(r_img.content))
+        assert img.size == (256, 256), img.size
+
+        # Re-upload cover and approve
+        r_cov2 = client.post(
+            "/me/profile/cover",
+            headers=auth(ta),
+            files={"file": ("c.png", make_png(1500, 500), "image/png")},
+        )
+        assert r_cov2.status_code == 200, r_cov2.text
+        r_app2 = client.post(f"/admin/moderation/{alice_id}/cover/approve", headers=auth(tadmin))
+        assert r_app2.status_code == 200, r_app2.text
+        me = client.get("/me", headers=auth(ta)).json()
+        assert me["cover_url"], me
+        r_cimg = client.get("/users/Alice_01/cover")
+        assert r_cimg.status_code == 200 and r_cimg.headers["content-type"].startswith("image/jpeg")
+        cimg = Image.open(io.BytesIO(r_cimg.content))
+        assert cimg.size == (1200, 400), cimg.size
+
+        # Public profile is visible to everyone
+        r_pub = client.get("/users/Alice_01/profile")
+        assert r_pub.status_code == 200, r_pub.text
+        pub = r_pub.json()
+        assert pub["is_private"] is False and pub["profile_status"].startswith("Строю"), pub
+        assert pub["avatar_url"] and pub["cover_url"], pub
+
+        # Private visibility hides details/media from anonymous and even friends
+        r_priv = client.patch("/me/profile", headers=auth(ta), json={"profile_visibility": "private"})
+        assert r_priv.status_code == 200 and r_priv.json()["profile_visibility"] == "private"
+        anon = client.get("/users/Alice_01/profile").json()
+        assert anon["is_private"] is True and "profile_bio" not in anon, anon
+        self_prof = client.get("/users/Alice_01/profile", headers=auth(ta)).json()
+        assert self_prof["is_private"] is False, self_prof
+        assert client.get("/users/Alice_01/cover").status_code == 404
+        assert client.get("/users/Alice_01/cover", headers=auth(ta)).status_code == 200
+
         # Friend request -> accept -> list
         r_fr = client.post(
             "/friends/request",
-            headers={"Authorization": f"Bearer {ta}"},
+            headers=auth(ta),
             json={"username": "Bob_02"},
         )
         assert r_fr.status_code == 201, r_fr.text
         req_id = r_fr.json()["id"]
 
-        r_fl_b = client.get("/friends", headers={"Authorization": f"Bearer {tb}"})
+        r_fl_b = client.get("/friends", headers=auth(tb))
         assert len(r_fl_b.json()["incoming"]) == 1
 
         r_acc = client.post(
             "/friends/accept",
-            headers={"Authorization": f"Bearer {tb}"},
+            headers=auth(tb),
             json={"request_id": req_id},
         )
         assert r_acc.status_code == 200, r_acc.text
+
+        # Private profile still hidden from friends
+        bob_view = client.get("/users/Alice_01/profile", headers=auth(tb)).json()
+        assert bob_view["is_private"] is True and bob_view["is_friend"] is True, bob_view
+        assert client.get("/users/Alice_01/cover", headers=auth(tb)).status_code == 404
+
+        # Friends visibility: visible to friends, hidden from strangers
+        r_fr_vis = client.patch(
+            "/me/profile", headers=auth(ta), json={"profile_visibility": "friends"}
+        )
+        assert r_fr_vis.status_code == 200 and r_fr_vis.json()["profile_visibility"] == "friends"
+        bob_view = client.get("/users/Alice_01/profile", headers=auth(tb)).json()
+        assert bob_view["is_private"] is False and bob_view["is_friend"] is True, bob_view
+        assert bob_view["profile_bio"].startswith("Описание"), bob_view
+        assert client.get("/users/Alice_01/cover", headers=auth(tb)).status_code == 200
+        carol_view = client.get("/users/Alice_01/profile", headers=auth(tc)).json()
+        assert carol_view["is_private"] is True and carol_view["is_friend"] is False, carol_view
+        assert client.get("/users/Alice_01/cover", headers=auth(tc)).status_code == 404
+
+        # Friend request toggle restricts new requests
+        r_no_req = client.patch(
+            "/me/profile", headers=auth(ta), json={"allow_friend_requests": False}
+        )
+        assert r_no_req.status_code == 200 and r_no_req.json()["allow_friend_requests"] is False
+        r_denied = client.post(
+            "/friends/request", headers=auth(tc), json={"username": "Alice_01"}
+        )
+        assert r_denied.status_code == 403, r_denied.text
+        carol_view = client.get("/users/Alice_01/profile", headers=auth(tc)).json()
+        assert carol_view["can_send_friend_request"] is False, carol_view
+
+        # Change password: wrong current, weak new, success rotates token version
+        r_pw_bad = client.post(
+            "/auth/change-password",
+            headers=auth(ta),
+            json={"current_password": "WrongPass123", "new_password": "NewPassword456"},
+        )
+        assert r_pw_bad.status_code == 400, r_pw_bad.text
+        r_pw_weak = client.post(
+            "/auth/change-password",
+            headers=auth(ta),
+            json={"current_password": "Password123", "new_password": "short"},
+        )
+        assert r_pw_weak.status_code == 400, r_pw_weak.text
+        r_pw_same = client.post(
+            "/auth/change-password",
+            headers=auth(ta),
+            json={"current_password": "Password123", "new_password": "Password123"},
+        )
+        assert r_pw_same.status_code == 400, r_pw_same.text
+        r_pw = client.post(
+            "/auth/change-password",
+            headers=auth(ta),
+            json={"current_password": "Password123", "new_password": "NewPassword456"},
+        )
+        assert r_pw.status_code == 200, r_pw.text
+        old_token = ta
+        ta = r_pw.json()["access_token"]
+        assert client.get("/me", headers=auth(old_token)).status_code == 401
+        assert client.post(
+            "/auth/login", json={"username": "alice_01", "password": "Password123"}
+        ).status_code == 401
+        r_new_login = client.post(
+            "/auth/login", json={"username": "alice_01", "password": "NewPassword456"}
+        )
+        assert r_new_login.status_code == 200, r_new_login.text
+        ta = r_new_login.json()["access_token"]
+        assert client.get("/me", headers=auth(ta)).status_code == 200
 
         # WebSocket presence rejects private IP, accepts public host
         with client.websocket_connect(f"/ws/presence?token={tb}") as ws:
@@ -146,19 +354,22 @@ def main() -> None:
             assert ack2["presence"]["is_public_server"] is True, ack2
             assert ack2["presence"]["server_host"] == "play.hypixel.net", ack2
 
-            r_fl_a = client.get("/friends", headers={"Authorization": f"Bearer {ta}"})
+            r_fl_a = client.get("/friends", headers=auth(ta))
             assert r_fl_a.json()["friends"][0]["presence"]["server_host"] == "play.hypixel.net"
+
+        # Old token rejected for WebSocket after password change
+        try:
+            with client.websocket_connect(f"/ws/presence?token={old_token}"):
+                raise AssertionError("old token websocket should be rejected")
+        except Exception as exc:
+            assert "old token websocket" not in str(exc)
 
         # Delete friend
         fid = r_fl_a.json()["friends"][0]["id"]
-        r_del = client.delete(f"/friends/{fid}", headers={"Authorization": f"Bearer {ta}"})
+        r_del = client.delete(f"/friends/{fid}", headers=auth(ta))
         assert r_del.status_code == 200, r_del.text
 
         # Yggdrasil / authlib-injector service
-        import base64
-        import hashlib
-        import json
-
         from cryptography.hazmat.primitives import hashes, serialization
         from cryptography.hazmat.primitives.asymmetric import padding
 
@@ -170,9 +381,9 @@ def main() -> None:
         pub_key = serialization.load_pem_public_key(meta["signaturePublickey"].encode())
 
         alice_uuid = alice["user"]["uuid"]
-        r_prof = client.get(f"/sessionserver/session/minecraft/profile/{alice_uuid}")
-        assert r_prof.status_code == 200, r_prof.text
-        prof = r_prof.json()
+        r_prof_ygg = client.get(f"/sessionserver/session/minecraft/profile/{alice_uuid}")
+        assert r_prof_ygg.status_code == 200, r_prof_ygg.text
+        prof = r_prof_ygg.json()
         assert prof["id"] == alice_uuid and prof["name"] == "Alice_01", prof
         prop = prof["properties"][0]
         assert prop["name"] == "textures" and prop["signature"]
@@ -198,9 +409,22 @@ def main() -> None:
         )
         assert r_missing.status_code == 204, r_missing.status_code
 
+        # Join requires a valid access token of the selected profile
         assert client.post(
             "/sessionserver/session/minecraft/join",
             json={"accessToken": "0", "selectedProfile": alice_uuid, "serverId": "abc123"},
+        ).status_code == 403
+        assert client.post(
+            "/sessionserver/session/minecraft/join",
+            json={"accessToken": old_token, "selectedProfile": alice_uuid, "serverId": "abc123"},
+        ).status_code == 403
+        assert client.post(
+            "/sessionserver/session/minecraft/join",
+            json={"accessToken": tb, "selectedProfile": alice_uuid, "serverId": "abc123"},
+        ).status_code == 403
+        assert client.post(
+            "/sessionserver/session/minecraft/join",
+            json={"accessToken": ta, "selectedProfile": alice_uuid, "serverId": "abc123"},
         ).status_code == 204
         r_has = client.get(
             "/sessionserver/session/minecraft/hasJoined",
