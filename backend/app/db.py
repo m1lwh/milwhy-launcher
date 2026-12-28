@@ -135,6 +135,12 @@ class Database:
                 UNIQUE (requester_id, target_id)
             )
             """,
+            """
+            CREATE TABLE IF NOT EXISTS server_settings (
+                name TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            )
+            """,
             "CREATE INDEX IF NOT EXISTS idx_refresh_user ON refresh_tokens(user_id)",
             "CREATE INDEX IF NOT EXISTS idx_refresh_family ON refresh_tokens(family_id)",
             "CREATE INDEX IF NOT EXISTS idx_friends_req ON friendships(requester_id)",
