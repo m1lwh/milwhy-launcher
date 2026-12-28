@@ -1,68 +1,71 @@
 (function () {
   var API = (window.MILWHY_API_CONFIG && window.MILWHY_API_CONFIG.baseUrl) || "http://127.0.0.1:8000";
-  var RT_KEY = "milwhy_refresh_token";
-  var USER_KEY = "milwhy_cached_user";
+  var LEGACY_RT_KEY = "milwhy_refresh_token";
+  var LEGACY_USER_KEY = "milwhy_cached_user";
 
   var accessToken = null;
+  var refreshInFlight = null;
   var authMode = "login";
   var currentUser = null;
   var skinViewer = null;
   var localSkinBlobUrl = null;
   var localCapeBlobUrl = null;
+  var avatarBlobUrl = null;
+  var coverBlobUrl = null;
+  var mediaSeq = { avatar: 0, cover: 0 };
 
-  var noticeEl = document.getElementById("acc-notice");
-  var authView = document.getElementById("auth-view");
-  var profileView = document.getElementById("profile-view");
-  var authForm = document.getElementById("auth-form");
-  var authUser = document.getElementById("auth-username");
-  var authPass = document.getElementById("auth-password");
-  var authBtn = document.getElementById("auth-submit-btn");
-  var profUser = document.getElementById("prof-username");
-  var profUuid = document.getElementById("prof-uuid");
-  var navAdminLink = document.getElementById("nav-admin-link");
-  var profAdminBtn = document.getElementById("prof-admin-btn");
-  var logoutBtn = document.getElementById("logout-btn");
-  var skinForm = document.getElementById("skin-form");
-  var skinFile = document.getElementById("skin-file");
-  var skinModel = document.getElementById("skin-model");
-  var capeForm = document.getElementById("cape-form");
-  var capeFile = document.getElementById("cape-file");
-  var walkBtn = document.getElementById("sv-walk-btn");
-  var pauseBtn = document.getElementById("sv-pause-btn");
-
-  function saveSession(data) {
-    if (data && data.access_token) accessToken = data.access_token;
-    try {
-      if (data && data.refresh_token) localStorage.setItem(RT_KEY, data.refresh_token);
-      if (data && data.user) localStorage.setItem(USER_KEY, JSON.stringify(data.user));
-    } catch (e) {}
+  function $(id) {
+    return document.getElementById(id);
   }
 
-  function clearSession() {
-    accessToken = null;
-    currentUser = null;
-    try {
-      localStorage.removeItem(RT_KEY);
-      localStorage.removeItem(USER_KEY);
-    } catch (e) {}
-  }
+  var noticeEl = $("acc-notice");
+  var authView = $("auth-view");
+  var profileView = $("profile-view");
+  var authForm = $("auth-form");
+  var authUser = $("auth-username");
+  var authPass = $("auth-password");
+  var authBtn = $("auth-submit-btn");
+  var profUser = $("prof-username");
+  var profUuid = $("prof-uuid");
+  var navAdminLink = $("nav-admin-link");
+  var profAdminBtn = $("prof-admin-btn");
+  var logoutBtn = $("logout-btn");
+  var publicProfileLink = $("public-profile-link");
+  var profileForm = $("profile-form");
+  var profileStatus = $("profile-status");
+  var profileBio = $("profile-bio");
+  var profileVisibility = $("profile-visibility");
+  var profileAllow = $("profile-allow-requests");
+  var profileSaveBtn = $("profile-save-btn");
+  var avatarForm = $("avatar-form");
+  var avatarFile = $("avatar-file");
+  var avatarSubmitBtn = $("avatar-submit-btn");
+  var avatarStatus = $("avatar-status");
+  var profAvatarImg = $("prof-avatar-img");
+  var coverForm = $("cover-form");
+  var coverFile = $("cover-file");
+  var coverSubmitBtn = $("cover-submit-btn");
+  var coverStatus = $("cover-status");
+  var profCoverImg = $("prof-cover-img");
+  var passwordForm = $("password-form");
+  var pwCurrent = $("pw-current");
+  var pwNew = $("pw-new");
+  var pwConfirm = $("pw-confirm");
+  var pwSubmitBtn = $("pw-submit-btn");
+  var skinForm = $("skin-form");
+  var skinFile = $("skin-file");
+  var skinModel = $("skin-model");
+  var capeForm = $("cape-form");
+  var capeFile = $("cape-file");
+  var walkBtn = $("sv-walk-btn");
+  var pauseBtn = $("sv-pause-btn");
 
-  function getSavedRefresh() {
-    try {
-      return localStorage.getItem(RT_KEY) || "";
-    } catch (e) {
-      return "";
-    }
-  }
-
-  function getCachedUser() {
-    try {
-      var raw = localStorage.getItem(USER_KEY);
-      return raw ? JSON.parse(raw) : null;
-    } catch (e) {
-      return null;
-    }
-  }
+  // Older builds stored the refresh token and profile cache in localStorage.
+  // Migration: remove both, refresh now lives in an HttpOnly cookie only.
+  try {
+    localStorage.removeItem(LEGACY_RT_KEY);
+    localStorage.removeItem(LEGACY_USER_KEY);
+  } catch (e) {}
 
   function notify(msg, isError) {
     if (!noticeEl) return;
@@ -75,8 +78,139 @@
     if (noticeEl) noticeEl.style.display = "none";
   }
 
+  function saveSession(data) {
+    if (data && data.access_token) accessToken = data.access_token;
+    if (data && data.user) currentUser = data.user;
+  }
+
+  function clearSession() {
+    accessToken = null;
+    currentUser = null;
+  }
+
+  function isAuthPath(path) {
+    return path === "/auth/refresh" || path === "/auth/login" || path === "/auth/register";
+  }
+
+  function tryRefresh() {
+    if (refreshInFlight) return refreshInFlight;
+    refreshInFlight = (async function () {
+      try {
+        var res = await fetch(API + "/auth/refresh", {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: "{}"
+        });
+        if (!res.ok) {
+          clearSession();
+          return false;
+        }
+        var data = await res.json().catch(function () { return {}; });
+        if (!data.access_token) {
+          clearSession();
+          return false;
+        }
+        saveSession(data);
+        return true;
+      } catch (e) {
+        return false;
+      }
+    })();
+    refreshInFlight.finally(function () {
+      refreshInFlight = null;
+    });
+    return refreshInFlight;
+  }
+
+  async function apiFetch(path, opts) {
+    var o = Object.assign({ credentials: "include" }, opts || {});
+    o.headers = Object.assign({}, o.headers || {});
+    if (accessToken) o.headers.Authorization = "Bearer " + accessToken;
+    var res = await fetch(API + path, o);
+    if (res.status === 401 && !isAuthPath(path)) {
+      var refreshed = await tryRefresh();
+      if (refreshed) {
+        o.headers.Authorization = "Bearer " + accessToken;
+        res = await fetch(API + path, o);
+      }
+    }
+    return res;
+  }
+
+  async function fetchMedia(url) {
+    async function doFetch() {
+      var headers = {};
+      if (accessToken) headers.Authorization = "Bearer " + accessToken;
+      return fetch(url, { headers: headers, credentials: "omit" });
+    }
+    var res = await doFetch();
+    if (res.status === 401) {
+      if (await tryRefresh()) res = await doFetch();
+    }
+    return res;
+  }
+
+  function setMedia(kind, imgEl, url) {
+    var seq = ++mediaSeq[kind];
+    var oldUrl = kind === "avatar" ? avatarBlobUrl : coverBlobUrl;
+    function clearImg() {
+      if (oldUrl) URL.revokeObjectURL(oldUrl);
+      if (kind === "avatar") avatarBlobUrl = null;
+      else coverBlobUrl = null;
+      if (imgEl) {
+        imgEl.hidden = true;
+        imgEl.removeAttribute("src");
+      }
+    }
+    if (!url || !imgEl) {
+      clearImg();
+      return;
+    }
+    fetchMedia(url)
+      .then(function (res) {
+        if (!res.ok) throw new Error("media");
+        return res.blob();
+      })
+      .then(function (blob) {
+        if (seq !== mediaSeq[kind]) return;
+        var nextUrl = URL.createObjectURL(blob);
+        var previous = kind === "avatar" ? avatarBlobUrl : coverBlobUrl;
+        if (previous) URL.revokeObjectURL(previous);
+        if (kind === "avatar") avatarBlobUrl = nextUrl;
+        else coverBlobUrl = nextUrl;
+        imgEl.src = nextUrl;
+        imgEl.hidden = false;
+      })
+      .catch(function () {
+        if (seq === mediaSeq[kind]) clearImg();
+      });
+  }
+
+  function moderateLabel(status, url) {
+    if (status === "pending") return url ? "На модерации (показывается одобренная версия)" : "На модерации";
+    if (status === "rejected") return "Отклонено администратором, загрузите другое изображение";
+    if (url || status === "approved") return "Одобрено";
+    return "Не загружена";
+  }
+
+  function applyMediaState(user) {
+    if (avatarStatus) {
+      avatarStatus.textContent = moderateLabel(user.avatar_status, user.avatar_url);
+      avatarStatus.classList.toggle("is-pending", user.avatar_status === "pending");
+      avatarStatus.classList.toggle("is-rejected", user.avatar_status === "rejected");
+    }
+    if (coverStatus) {
+      coverStatus.textContent = moderateLabel(user.cover_status, user.cover_url);
+      coverStatus.classList.toggle("is-pending", user.cover_status === "pending");
+      coverStatus.classList.toggle("is-rejected", user.cover_status === "rejected");
+    }
+    setMedia("avatar", profAvatarImg, user.avatar_url);
+    setMedia("cover", profCoverImg, user.cover_url);
+  }
+
   function initViewer(skinSrc, model, capeSrc) {
-    var canvas = document.getElementById("skin_container");
+    var canvas = $("skin_container");
     if (!canvas || typeof skinview3d === "undefined") return;
     var src = skinSrc || "assets/steve.png";
     if (!skinViewer) {
@@ -107,57 +241,61 @@
   }
 
   function showProfile(user) {
+    if (!user) return;
     currentUser = user;
-    try {
-      localStorage.setItem(USER_KEY, JSON.stringify(user));
-    } catch (e) {}
     authView.style.display = "none";
     profileView.style.display = "grid";
-    profUser.textContent = user.username;
-    profUuid.textContent = user.uuid;
-    skinModel.value = user.skin_model === "slim" ? "slim" : "classic";
+    profUser.textContent = user.username || "-";
+    profUuid.textContent = user.uuid || "-";
+    if (skinModel) skinModel.value = user.skin_model === "slim" ? "slim" : "classic";
+    if (profileStatus) profileStatus.value = user.profile_status || "";
+    if (profileBio) profileBio.value = user.profile_bio || "";
+    if (profileVisibility) {
+      profileVisibility.value =
+        user.profile_visibility === "friends" || user.profile_visibility === "private"
+          ? user.profile_visibility
+          : "public";
+    }
+    if (profileAllow) profileAllow.checked = user.allow_friend_requests !== false;
+    if (publicProfileLink) {
+      publicProfileLink.href = "profile.html?u=" + encodeURIComponent(user.username || "");
+    }
     var isAdm = Boolean(user.is_admin);
     if (navAdminLink) navAdminLink.style.display = isAdm ? "inline-flex" : "none";
     if (profAdminBtn) profAdminBtn.style.display = isAdm ? "inline-flex" : "none";
+    applyMediaState(user);
     initViewer(user.skin_url || "assets/steve.png", user.skin_model, user.cape_url);
   }
 
-  async function apiFetch(path, opts) {
-    var o = Object.assign({ credentials: "include" }, opts || {});
-    o.headers = Object.assign({}, o.headers || {});
-    if (accessToken) o.headers.Authorization = "Bearer " + accessToken;
-    var res = await fetch(API + path, o);
-    if (res.status === 401 && path !== "/auth/refresh" && path !== "/auth/login" && path !== "/auth/register") {
-      var refreshed = await tryRefresh();
-      if (refreshed) {
-        o.headers.Authorization = "Bearer " + accessToken;
-        res = await fetch(API + path, o);
-      }
+  async function submitProfileMedia(kind, fileInput, btn) {
+    clearNotice();
+    var f = fileInput && fileInput.files && fileInput.files[0];
+    if (!f) {
+      notify("Выберите файл изображения", true);
+      return;
     }
-    return res;
-  }
-
-  async function tryRefresh() {
-    var rt = getSavedRefresh();
-    var body = rt ? JSON.stringify({ refresh_token: rt }) : "{}";
+    if (f.size > 4 * 1024 * 1024) {
+      notify("Файл превышает лимит 4 MB", true);
+      return;
+    }
+    var fd = new FormData();
+    fd.append("file", f);
+    btn.disabled = true;
     try {
-      var res = await fetch(API + "/auth/refresh", {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: body
-      });
-      if (res.status === 401) {
-        clearSession();
-        return false;
+      var res = await apiFetch("/me/profile/" + kind, { method: "POST", body: fd });
+      var data = await res.json().catch(function () { return {}; });
+      if (!res.ok) {
+        if (res.status === 401) showAuth();
+        notify(data.detail || "Не удалось загрузить изображение", true);
+        return;
       }
-      if (!res.ok) return false;
-      var data = await res.json();
-      saveSession(data);
-      if (data.user) showProfile(data.user);
-      return true;
+      fileInput.value = "";
+      showProfile(data);
+      notify("Изображение отправлено на модерацию. Оно появится после одобрения.", false);
     } catch (e) {
-      return false;
+      notify("Ошибка загрузки изображения", true);
+    } finally {
+      btn.disabled = false;
     }
   }
 
@@ -208,17 +346,105 @@
 
   if (logoutBtn) {
     logoutBtn.addEventListener("click", async function () {
-      var rt = getSavedRefresh();
       try {
         await apiFetch("/auth/logout", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: rt ? JSON.stringify({ refresh_token: rt }) : "{}"
+          body: "{}"
         });
       } catch (e) {}
       clearSession();
       showAuth();
+      clearNotice();
       notify("Вы вышли из аккаунта", false);
+    });
+  }
+
+  if (profileForm) {
+    profileForm.addEventListener("submit", async function (e) {
+      e.preventDefault();
+      clearNotice();
+      profileSaveBtn.disabled = true;
+      try {
+        var res = await apiFetch("/me/profile", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            status: profileStatus.value,
+            bio: profileBio.value,
+            profile_visibility: profileVisibility.value,
+            allow_friend_requests: Boolean(profileAllow.checked)
+          })
+        });
+        var data = await res.json().catch(function () { return {}; });
+        if (!res.ok) {
+          if (res.status === 401) showAuth();
+          notify(data.detail || "Не удалось сохранить профиль", true);
+          return;
+        }
+        showProfile(data);
+        notify("Профиль сохранён", false);
+      } catch (err) {
+        notify("Ошибка сохранения профиля", true);
+      } finally {
+        profileSaveBtn.disabled = false;
+      }
+    });
+  }
+
+  if (avatarForm) {
+    avatarForm.addEventListener("submit", function (e) {
+      e.preventDefault();
+      submitProfileMedia("avatar", avatarFile, avatarSubmitBtn);
+    });
+  }
+
+  if (coverForm) {
+    coverForm.addEventListener("submit", function (e) {
+      e.preventDefault();
+      submitProfileMedia("cover", coverFile, coverSubmitBtn);
+    });
+  }
+
+  if (passwordForm) {
+    passwordForm.addEventListener("submit", async function (e) {
+      e.preventDefault();
+      clearNotice();
+      if (pwNew.value !== pwConfirm.value) {
+        notify("Новый пароль и подтверждение не совпадают", true);
+        return;
+      }
+      pwSubmitBtn.disabled = true;
+      try {
+        var res = await apiFetch("/auth/change-password", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            current_password: pwCurrent.value,
+            new_password: pwNew.value
+          })
+        });
+        var data = await res.json().catch(function () { return {}; });
+        if (!res.ok) {
+          if (res.status === 401) {
+            showAuth();
+            notify("Сессия истекла, войдите снова", true);
+          } else {
+            notify(data.detail || "Не удалось изменить пароль", true);
+          }
+          return;
+        }
+        saveSession(data);
+        pwCurrent.value = "";
+        pwNew.value = "";
+        pwConfirm.value = "";
+        if (data.user) showProfile(data.user);
+        notify("Пароль изменён. Остальные сессии завершены.", false);
+      } catch (err) {
+        notify("Ошибка смены пароля", true);
+      } finally {
+        pwSubmitBtn.disabled = false;
+      }
     });
   }
 
@@ -269,6 +495,7 @@
         var res = await apiFetch("/me/skin", { method: "POST", body: fd });
         var data = await res.json().catch(function () { return {}; });
         if (!res.ok) {
+          if (res.status === 401) showAuth();
           notify(data.detail || "Не удалось обновить скин", true);
           return;
         }
@@ -297,6 +524,7 @@
         var res = await apiFetch("/me/skin", { method: "POST", body: fd });
         var data = await res.json().catch(function () { return {}; });
         if (!res.ok) {
+          if (res.status === 401) showAuth();
           notify(data.detail || "Не удалось загрузить плащ", true);
           return;
         }
@@ -320,11 +548,11 @@
   }
 
   (async function boot() {
-    var cached = getCachedUser();
-    if (cached && getSavedRefresh()) {
-      showProfile(cached);
-    }
     var ok = await tryRefresh();
-    if (!ok) showAuth();
+    if (ok && currentUser) {
+      showProfile(currentUser);
+    } else {
+      showAuth();
+    }
   })();
 })();
