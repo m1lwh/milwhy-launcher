@@ -3,6 +3,10 @@
 let queue = Promise.resolve();
 const operations = new Set(["refresh", "login", "register", "logout", "change-password"]);
 
+self.addEventListener("install", function (event) {
+  event.waitUntil(self.skipWaiting());
+});
+
 self.addEventListener("activate", function (event) {
   event.waitUntil(self.clients.claim());
 });
