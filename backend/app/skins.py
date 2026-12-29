@@ -111,6 +111,11 @@ def _cape_frames(data: bytes) -> tuple[tuple[bytes, ...], tuple[int, ...]]:
     return tuple(frames), tuple(durations)
 
 
+def animated_cape_frames(data: bytes) -> tuple[tuple[bytes, ...], tuple[int, ...]]:
+    """All 64x32 PNG frames and their durations (ms) for an animated cape."""
+    return _cape_frames(bytes(data))
+
+
 def current_animated_cape_frame(data: bytes, at_ms: int | None = None) -> tuple[bytes, int] | None:
     frames, durations = _cape_frames(bytes(data))
     if not frames or not durations:

@@ -172,11 +172,21 @@ def main() -> None:
         assert r_gif_asset.status_code == 200 and r_gif_asset.headers["content-type"].startswith("image/gif")
         profile = client.get(f"/sessionserver/session/minecraft/profile/{r_gif_cape.json()['uuid']}")
         assert profile.status_code == 200 and profile.json()["milwhyAnimatedCape"] is True, profile.text
-        texture_value = base64.b64decode(profile.json()["properties"][0]["value"]).decode()
+        profile_json = profile.json()
+        animation_frames = profile_json.get("milwhyCapeFrames") or []
+        assert len(animation_frames) == 2, profile_json
+        assert all(frame.get("url") and frame.get("durationMs", 0) >= 40 for frame in animation_frames)
+        texture_value = base64.b64decode(profile_json["properties"][0]["value"]).decode()
         cape_url = json.loads(texture_value)["textures"]["CAPE"]["url"]
-        cape_path = urlparse(cape_url).path
-        r_cape_frame = client.get(cape_path)
+        assert cape_url == animation_frames[0]["url"], (cape_url, animation_frames)
+        r_cape_frame = client.get(urlparse(cape_url).path)
         assert r_cape_frame.status_code == 200 and r_cape_frame.headers["content-type"].startswith("image/png")
+        r_cape_frame2 = client.get(urlparse(animation_frames[1]["url"]).path)
+        assert r_cape_frame2.status_code == 200 and r_cape_frame2.content != r_cape_frame.content
+        # The signed texture URL must stay stable between profile requests.
+        profile_again = client.get(f"/sessionserver/session/minecraft/profile/{r_gif_cape.json()['uuid']}")
+        cape_value_again = base64.b64decode(profile_again.json()["properties"][0]["value"]).decode()
+        assert json.loads(cape_value_again)["textures"]["CAPE"]["url"] == cape_url
 
         r_bad_vis = client.patch(
             "/me/profile", headers=auth(ta), json={"profile_visibility": "everyone"}
