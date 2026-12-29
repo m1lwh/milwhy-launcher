@@ -1,12 +1,12 @@
 use crate::app::{MilwhyApp, ModsTab, Page};
 use crate::core::storage::open_path_in_os;
 use crate::i18n::Strings;
+use crate::models::profile::BuildFolder;
+use crate::models::version::VersionSummary;
 use crate::theme::{
     action_button, blend, bold_font, draw_badge, draw_card_frame, draw_hero_banner, icon_button,
     loader_tag_colors, Palette,
 };
-use crate::models::profile::BuildFolder;
-use crate::models::version::VersionSummary;
 use crate::ui::icons::{self, Icon};
 use egui::{CornerRadius, CursorIcon, Pos2, Rect, Stroke, Vec2};
 use std::collections::HashSet;
@@ -100,10 +100,15 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                 ui.horizontal(|ui| {
                     if let Some(ver) = &sel_ver {
                         if ver.installed {
-                            let is_vanilla = ver.loader == crate::models::version::ModLoader::Vanilla;
+                            let is_vanilla =
+                                ver.loader == crate::models::version::ModLoader::Vanilla;
                             if action_button(
                                 ui,
-                                Some(if is_vanilla { Icon::Sliders } else { Icon::Mods }),
+                                Some(if is_vanilla {
+                                    Icon::Sliders
+                                } else {
+                                    Icon::Mods
+                                }),
                                 "Открыть сборку",
                                 Vec2::new(140.0, 34.0),
                                 p.accent,
@@ -195,10 +200,38 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
             let total_pt = crate::models::profile::format_playtime(app.total_playtime_secs());
 
             ui.columns(4, |cols| {
-                stat_card(&mut cols[0], p, Icon::Play, "Всего в игре", &total_pt, p.accent);
-                stat_card(&mut cols[1], p, Icon::Mods, "Сборок", &format!("{}", installed_cnt), p.info);
-                stat_card(&mut cols[2], p, Icon::Memory, "ОЗУ игры", &format!("{} MB", ram_mb), p.warning);
-                stat_card(&mut cols[3], p, Icon::Sparkles, "Модов", &format!("{}", active_mods), p.success);
+                let _ = stat_card(
+                    &mut cols[0],
+                    p,
+                    Icon::Play,
+                    "Всего в игре",
+                    &total_pt,
+                    p.accent,
+                );
+                let _ = stat_card(
+                    &mut cols[1],
+                    p,
+                    Icon::Mods,
+                    "Сборок",
+                    &format!("{}", installed_cnt),
+                    p.info,
+                );
+                let _ = stat_card(
+                    &mut cols[2],
+                    p,
+                    Icon::Memory,
+                    "ОЗУ игры",
+                    &format!("{} MB", ram_mb),
+                    p.warning,
+                );
+                let _ = stat_card(
+                    &mut cols[3],
+                    p,
+                    Icon::Sparkles,
+                    "Модов",
+                    &format!("{}", active_mods),
+                    p.success,
+                );
             });
 
             ui.add_space(18.0);
@@ -413,9 +446,7 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                                                 );
                                             });
                                             ui.with_layout(
-                                                egui::Layout::right_to_left(
-                                                    egui::Align::Center,
-                                                ),
+                                                egui::Layout::right_to_left(egui::Align::Center),
                                                 |ui| {
                                                     if icon_button(
                                                         ui,
@@ -454,11 +485,10 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                                                         / cols_n as f32)
                                                         .max(48.0);
                                                     for ver in row {
-                                                        let (rect, resp) =
-                                                            ui.allocate_exact_size(
-                                                                Vec2::new(cell_w, 78.0),
-                                                                egui::Sense::click_and_drag(),
-                                                            );
+                                                        let (rect, resp) = ui.allocate_exact_size(
+                                                            Vec2::new(cell_w, 78.0),
+                                                            egui::Sense::click_and_drag(),
+                                                        );
                                                         if resp.hovered() {
                                                             ui.ctx().set_cursor_icon(
                                                                 CursorIcon::PointingHand,
@@ -504,16 +534,13 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                                                         );
                                                         if resp.clicked()
                                                             && !drag.as_ref().is_some_and(|d| {
-                                                                d.active
-                                                                    && d.build_id == ver.id
+                                                                d.active && d.build_id == ver.id
                                                             })
                                                         {
                                                             open_id = Some(ver.id.clone());
                                                         }
                                                         resp.context_menu(|ui| {
-                                                            if ui
-                                                                .button("Открыть сборку")
-                                                                .clicked()
+                                                            if ui.button("Открыть сборку").clicked()
                                                             {
                                                                 open_id = Some(ver.id.clone());
                                                                 ui.close_menu();
@@ -627,9 +654,7 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                                             None => pt,
                                         };
                                         ui.label(
-                                            egui::RichText::new(sub)
-                                                .size(11.0)
-                                                .color(p.text_dim),
+                                            egui::RichText::new(sub).size(11.0).color(p.text_dim),
                                         );
                                     });
                                     ui.with_layout(
@@ -653,9 +678,7 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                                     );
                                 });
                             });
-                            let c_resp = card_out
-                                .response
-                                .interact(egui::Sense::click_and_drag());
+                            let c_resp = card_out.response.interact(egui::Sense::click_and_drag());
                             let crect = card_out.response.rect;
                             if c_resp.is_pointer_button_down_on() && drag.is_none() {
                                 drag = Some(BuildDrag {
@@ -725,15 +748,9 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                                 p.text,
                             );
                             let gsize = Vec2::new(galley.size().x + 26.0, 32.0);
-                            let grect = Rect::from_min_size(
-                                Pos2::new(pos.x + 16.0, pos.y + 14.0),
-                                gsize,
-                            );
-                            ghost_painter.rect_filled(
-                                grect,
-                                CornerRadius::same(10),
-                                p.surface,
-                            );
+                            let grect =
+                                Rect::from_min_size(Pos2::new(pos.x + 16.0, pos.y + 14.0), gsize);
+                            ghost_painter.rect_filled(grect, CornerRadius::same(10), p.surface);
                             ghost_painter.rect_stroke(
                                 grect,
                                 CornerRadius::same(10),
@@ -792,20 +809,27 @@ fn stat_card(
     label: &str,
     value: &str,
     accent: egui::Color32,
-) {
-    draw_card_frame(p).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.horizontal(|ui| {
-            let (ir, _) = ui.allocate_exact_size(Vec2::splat(30.0), egui::Sense::hover());
-            ui.painter()
-                .rect_filled(ir, CornerRadius::same(9), accent.gamma_multiply(0.14));
-            icons::draw(ui.painter(), ir.shrink(7.0), icon, accent, 1.65);
-            ui.add_space(4.0);
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = -1.0;
-                ui.label(egui::RichText::new(value).font(bold_font(17.0)).color(p.text));
-                ui.label(egui::RichText::new(label).size(11.0).color(p.text_dim));
+) -> Rect {
+    draw_card_frame(p)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                let (ir, _) = ui.allocate_exact_size(Vec2::splat(30.0), egui::Sense::hover());
+                ui.painter()
+                    .rect_filled(ir, CornerRadius::same(9), accent.gamma_multiply(0.14));
+                icons::draw(ui.painter(), ir.shrink(7.0), icon, accent, 1.65);
+                ui.add_space(4.0);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = -1.0;
+                    ui.label(
+                        egui::RichText::new(value)
+                            .font(bold_font(17.0))
+                            .color(p.text),
+                    );
+                    ui.label(egui::RichText::new(label).size(11.0).color(p.text_dim));
+                });
             });
-        });
-    });
+        })
+        .response
+        .rect
 }

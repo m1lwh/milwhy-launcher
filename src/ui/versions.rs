@@ -272,7 +272,6 @@ pub fn show_builds_page(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: 
                         });
                     });
                 });
-
                 let c_resp = out.response.interact(egui::Sense::click());
                 if c_resp.hovered() {
                     ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
@@ -335,8 +334,15 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
             if resp.hovered() {
                 ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
             }
-            let ht = ease_out(ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.18));
-            let active_t = ease_out(ui.ctx().animate_bool_with_time(resp.id.with("a"), active, 0.22));
+            let ht = ease_out(
+                ui.ctx()
+                    .animate_bool_with_time(resp.id, resp.hovered(), 0.18),
+            );
+            let active_t = ease_out(ui.ctx().animate_bool_with_time(
+                resp.id.with("a"),
+                active,
+                0.22,
+            ));
             let cr = CornerRadius::same(10);
             ui.painter().rect_filled(
                 rect,
@@ -485,12 +491,7 @@ fn show_vanilla_tab(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Str
                                     .color(p.text),
                             );
                             if v.is_latest_release {
-                                draw_badge(
-                                    ui,
-                                    "NEW",
-                                    p.success,
-                                    p.success.gamma_multiply(0.15),
-                                );
+                                draw_badge(ui, "NEW", p.success, p.success.gamma_multiply(0.15));
                             }
                             if let Some(d) = v.release_time.get(..10) {
                                 ui.label(egui::RichText::new(d).size(11.0).color(p.text_dim));
@@ -632,7 +633,8 @@ fn show_loader_catalog_tab(
                 return false;
             }
             if !q.is_empty() {
-                let hay = format!("{} {} {}", e.mc_version, e.loader_version, e.extra).to_lowercase();
+                let hay =
+                    format!("{} {} {}", e.mc_version, e.loader_version, e.extra).to_lowercase();
                 if !hay.contains(&q) {
                     return false;
                 }
@@ -820,7 +822,11 @@ pub fn show_fabric_modal(app: &mut MilwhyApp, ctx: &egui::Context, p: &Palette) 
             );
             ui.add_space(8.0);
 
-            ui.label(egui::RichText::new("Название сборки").size(11.0).color(p.text_dim));
+            ui.label(
+                egui::RichText::new("Название сборки")
+                    .size(11.0)
+                    .color(p.text_dim),
+            );
             let w = ui.available_width();
             styled_input(ui, &mut app.fabric_custom_name, w, false, p);
             ui.add_space(8.0);
@@ -833,7 +839,11 @@ pub fn show_fabric_modal(app: &mut MilwhyApp, ctx: &egui::Context, p: &Palette) 
             } else if let Some(err) = &app.fabric_error {
                 ui.label(egui::RichText::new(err).color(p.danger).size(11.5));
             } else if !app.fabric_loaders.is_empty() {
-                ui.label(egui::RichText::new("Версия загрузчика").size(11.0).color(p.text_dim));
+                ui.label(
+                    egui::RichText::new("Версия загрузчика")
+                        .size(11.0)
+                        .color(p.text_dim),
+                );
                 egui::ComboBox::from_id_salt("fabric_loader_combo")
                     .selected_text(&app.fabric_selected_loader)
                     .width(260.0)
@@ -892,7 +902,11 @@ pub fn show_create_profile_modal(app: &mut MilwhyApp, ctx: &egui::Context, p: &P
             styled_input(ui, &mut app.create_name, w, false, p);
             ui.add_space(10.0);
 
-            ui.label(egui::RichText::new("Загрузчик").size(11.0).color(p.text_dim));
+            ui.label(
+                egui::RichText::new("Загрузчик")
+                    .size(11.0)
+                    .color(p.text_dim),
+            );
             ui.add_space(2.0);
             let mut switched_loader = false;
             ui.horizontal_wrapped(|ui| {
@@ -971,7 +985,11 @@ pub fn show_create_profile_modal(app: &mut MilwhyApp, ctx: &egui::Context, p: &P
                         .map(|e| e.mc_version.clone())
                         .collect();
                     if v.is_empty() {
-                        vec!["1.21.4".to_string(), "1.21.1".to_string(), "1.20.1".to_string()]
+                        vec![
+                            "1.21.4".to_string(),
+                            "1.21.1".to_string(),
+                            "1.20.1".to_string(),
+                        ]
                     } else {
                         v
                     }
@@ -1139,9 +1157,17 @@ pub fn show_edit_profile_modal(app: &mut MilwhyApp, ctx: &egui::Context, p: &Pal
             ui.checkbox(&mut app.edit_use_res, "Свой размер окна");
             if app.edit_use_res {
                 ui.horizontal(|ui| {
-                    ui.add(egui::DragValue::new(&mut app.edit_width).range(640..=3840).suffix(" px"));
+                    ui.add(
+                        egui::DragValue::new(&mut app.edit_width)
+                            .range(640..=3840)
+                            .suffix(" px"),
+                    );
                     ui.label("×");
-                    ui.add(egui::DragValue::new(&mut app.edit_height).range(480..=2160).suffix(" px"));
+                    ui.add(
+                        egui::DragValue::new(&mut app.edit_height)
+                            .range(480..=2160)
+                            .suffix(" px"),
+                    );
                 });
             }
             ui.add_space(6.0);
@@ -1150,11 +1176,19 @@ pub fn show_edit_profile_modal(app: &mut MilwhyApp, ctx: &egui::Context, p: &Pal
             styled_input(ui, &mut app.edit_java_path, w, false, p);
             ui.add_space(6.0);
 
-            ui.label(egui::RichText::new("JVM аргументы").size(11.0).color(p.text_dim));
+            ui.label(
+                egui::RichText::new("JVM аргументы")
+                    .size(11.0)
+                    .color(p.text_dim),
+            );
             styled_input(ui, &mut app.edit_jvm_args, w, false, p);
             ui.add_space(6.0);
 
-            ui.label(egui::RichText::new("Папка сборки").size(11.0).color(p.text_dim));
+            ui.label(
+                egui::RichText::new("Папка сборки")
+                    .size(11.0)
+                    .color(p.text_dim),
+            );
             styled_input(ui, &mut app.edit_game_dir, w, false, p);
 
             ui.add_space(14.0);

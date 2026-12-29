@@ -16,7 +16,10 @@ fn whole_number<T: TryFrom<u64>, E: Error>(value: &Value) -> Result<T, E> {
         _ => None,
     };
     int.and_then(|n| T::try_from(n).ok()).ok_or_else(|| {
-        E::custom(format!("expected a whole number for {}, got {value}", std::any::type_name::<T>()))
+        E::custom(format!(
+            "expected a whole number for {}, got {value}",
+            std::any::type_name::<T>()
+        ))
     })
 }
 
@@ -33,7 +36,10 @@ where
     D: Deserializer<'de>,
     T: TryFrom<u64>,
 {
-    Option::<Value>::deserialize(d)?.as_ref().map(whole_number).transpose()
+    Option::<Value>::deserialize(d)?
+        .as_ref()
+        .map(whole_number)
+        .transpose()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -304,8 +310,19 @@ mod tests {
     #[test]
     fn invalid_numbers_are_rejected() {
         for raw in [
-            "25.5", r#""25.5""#, "-1", "-1.0", "4294967296", "4294967296.0", r#""NaN""#,
-            r#""inf""#, r#""""#, r#""java""#, "null", "true", "[25]",
+            "25.5",
+            r#""25.5""#,
+            "-1",
+            "-1.0",
+            "4294967296",
+            "4294967296.0",
+            r#""NaN""#,
+            r#""inf""#,
+            r#""""#,
+            r#""java""#,
+            "null",
+            "true",
+            "[25]",
         ] {
             assert!(java_major(raw).is_err(), "{raw}");
         }
@@ -318,7 +335,10 @@ mod tests {
                 .map(|a| a.size)
         };
         assert_eq!(size(r#", "size": 42626456.0"#).unwrap(), Some(42626456));
-        assert_eq!(size(r#", "size": 18446744073709551615"#).unwrap(), Some(u64::MAX));
+        assert_eq!(
+            size(r#", "size": 18446744073709551615"#).unwrap(),
+            Some(u64::MAX)
+        );
         assert_eq!(size(r#", "size": null"#).unwrap(), None);
         assert_eq!(size("").unwrap(), None);
         assert!(size(r#", "size": 1.5"#).is_err());

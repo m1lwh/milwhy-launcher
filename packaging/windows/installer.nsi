@@ -2,7 +2,7 @@
 
 !define APP_NAME "Milwhy Launcher"
 !ifndef APP_VERSION
-!define APP_VERSION "0.1.2"
+!define APP_VERSION "0.1.3"
 !endif
 !define APP_PUBLISHER "Milwhy"
 !define APP_EXE "milwhy-launcher.exe"

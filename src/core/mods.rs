@@ -43,7 +43,11 @@ pub fn scan_mods(instance_dir: &Path) -> Vec<ModItem> {
             size_bytes,
         });
     }
-    items.sort_by(|a, b| a.display_name.to_lowercase().cmp(&b.display_name.to_lowercase()));
+    items.sort_by(|a, b| {
+        a.display_name
+            .to_lowercase()
+            .cmp(&b.display_name.to_lowercase())
+    });
     items
 }
 

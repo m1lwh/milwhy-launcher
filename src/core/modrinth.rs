@@ -148,11 +148,17 @@ pub fn download_to_instance(
     Ok(filename.to_string())
 }
 
-pub fn fetch_project_icon_rgba(project_id: &str, icon_url: &str) -> Result<(usize, usize, Vec<u8>), String> {
+pub fn fetch_project_icon_rgba(
+    project_id: &str,
+    icon_url: &str,
+) -> Result<(usize, usize, Vec<u8>), String> {
     let cache = mod_icons_cache_dir();
     let _ = fs::create_dir_all(&cache);
     let cached = cache.join(format!("{}.png", project_id));
-    let img = match fs::read(&cached).ok().and_then(|b| image::load_from_memory(&b).ok()) {
+    let img = match fs::read(&cached)
+        .ok()
+        .and_then(|b| image::load_from_memory(&b).ok())
+    {
         Some(img) => img,
         None => {
             let resp = ureq::get(icon_url)
@@ -214,7 +220,8 @@ mod tests {
     #[test]
     fn file_names_cannot_escape_the_mods_folder() {
         for bad in ["", "../a.jar", "a/b.jar", "..\\a.jar", "C:a.jar", ".."] {
-            let res = download_to_instance("http://127.0.0.1:1/", bad, "mod", Path::new("/nonexistent"));
+            let res =
+                download_to_instance("http://127.0.0.1:1/", bad, "mod", Path::new("/nonexistent"));
             assert!(res.unwrap_err().contains("Недопустимое"), "{bad}");
         }
     }
@@ -228,8 +235,15 @@ mod tests {
             .filter_map(|h| h.icon_url.as_deref())
             .filter_map(|u| {
                 let mut buf = Vec::new();
-                ureq::get(u).call().ok()?.into_reader().read_to_end(&mut buf).ok()?;
-                image::load_from_memory(&buf).err().map(|e| format!("{u}: {e}"))
+                ureq::get(u)
+                    .call()
+                    .ok()?
+                    .into_reader()
+                    .read_to_end(&mut buf)
+                    .ok()?;
+                image::load_from_memory(&buf)
+                    .err()
+                    .map(|e| format!("{u}: {e}"))
             })
             .collect();
         assert!(failed.is_empty(), "{failed:?}");

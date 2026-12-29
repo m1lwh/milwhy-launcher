@@ -132,7 +132,11 @@ pub fn scan_installed_versions(game_dir: &Path) -> Vec<VersionSummary> {
             id,
         });
     }
-    out.sort_by(|a, b| b.release_time.cmp(&a.release_time).then_with(|| a.id.cmp(&b.id)));
+    out.sort_by(|a, b| {
+        b.release_time
+            .cmp(&a.release_time)
+            .then_with(|| a.id.cmp(&b.id))
+    });
     out
 }
 
@@ -196,8 +200,7 @@ pub fn load_version_json(game_dir: &Path, version_id: &str) -> Result<VersionJso
         .join(version_id)
         .join(format!("{}.json", version_id));
     let bytes = fs::read(&p).map_err(|e| format!("Не найден JSON версии {}: {}", version_id, e))?;
-    serde_json::from_slice(&bytes)
-        .map_err(|e| format!("Ошибка разбора {}.json: {}", version_id, e))
+    serde_json::from_slice(&bytes).map_err(|e| format!("Ошибка разбора {}.json: {}", version_id, e))
 }
 
 fn ensure_version_json_file(
@@ -215,7 +218,12 @@ fn ensure_version_json_file(
     let url = manifest
         .and_then(|m| m.versions.iter().find(|v| v.id == version_id))
         .map(|v| v.url.clone())
-        .ok_or_else(|| format!("URL манифеста для {} не найден (обновите список)", version_id))?;
+        .ok_or_else(|| {
+            format!(
+                "URL манифеста для {} не найден (обновите список)",
+                version_id
+            )
+        })?;
     let resp = ureq::get(&url)
         .set("User-Agent", "MilwhyLauncher/0.1")
         .call()
@@ -337,7 +345,10 @@ pub fn install_fabric_profile_named(
     loader_version: &str,
     custom_id: Option<&str>,
 ) -> Result<String, String> {
-    let clean_loader = loader_version.split_whitespace().next().unwrap_or(loader_version);
+    let clean_loader = loader_version
+        .split_whitespace()
+        .next()
+        .unwrap_or(loader_version);
     let url = format!(
         "{}/versions/loader/{}/{}/profile/json",
         FABRIC_META_BASE, game_version, clean_loader
@@ -407,7 +418,8 @@ pub fn create_vanilla_custom_profile(
 pub fn delete_version(game_dir: &Path, version_id: &str) -> Result<(), String> {
     let dir = game_dir.join("versions").join(version_id);
     if dir.exists() {
-        fs::remove_dir_all(&dir).map_err(|e| format!("Не удалось удалить {}: {}", version_id, e))?;
+        fs::remove_dir_all(&dir)
+            .map_err(|e| format!("Не удалось удалить {}: {}", version_id, e))?;
     }
     Ok(())
 }

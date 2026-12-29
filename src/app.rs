@@ -38,12 +38,14 @@ use crate::core::storage::{
     save_profiles, total_system_ram_mb,
 };
 use crate::i18n::tr;
+use crate::mascot::MascotController;
 use crate::models::account::{Account, AccountType, AccountsStore};
 use crate::models::config::{LauncherConfig, OnLaunchAction};
 use crate::models::profile::{
     infer_mc_from_id, loader_to_slug, BuildFolder, ProfileOverrides, ProfilesStore,
 };
 use crate::models::version::{ModLoader, VersionManifest, VersionSummary};
+use crate::snow::SnowController;
 use crate::theme::{
     action_button, apply_visuals, blend, bold_font, draw_badge, draw_corner_pixels, ease_out,
     recolor_for_theme, styled_input, Palette,
@@ -70,6 +72,7 @@ pub enum Page {
     Mods,
     Console,
     Settings,
+    Dev,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -293,6 +296,8 @@ pub struct MilwhyApp {
     pub folder_icon_textures: HashMap<String, TextureHandle>,
     pub folder_modal: Option<FolderDraft>,
     pub theme_panel_open: bool,
+    pub mascot: MascotController,
+    pub snow: SnowController,
     requested_skins: HashMap<String, bool>,
 
     logo_raw: (usize, usize, Vec<u8>),
@@ -346,6 +351,18 @@ fn decode_embedded_png(bytes: &[u8]) -> (usize, usize, Vec<u8>) {
 }
 
 impl MilwhyApp {
+    /// The hidden DEV section is available only for the launcher owner's
+    /// Milwhy account (`m1lwh`), never for Ely.by / offline / other accounts.
+    pub fn is_dev_owner(&self) -> bool {
+        self.accounts
+            .selected()
+            .map(|a| {
+                a.account_type == crate::models::account::AccountType::Milwhy
+                    && a.username.eq_ignore_ascii_case("m1lwh")
+            })
+            .unwrap_or(false)
+    }
+
     pub fn rebuild_theme_textures(&mut self, ctx: &egui::Context, p: &Palette) {
         let logo_px = recolor_for_theme(
             self.logo_raw.0,
@@ -534,6 +551,8 @@ impl MilwhyApp {
             folder_icon_textures: HashMap::new(),
             folder_modal: None,
             theme_panel_open: false,
+            mascot: MascotController::new(),
+            snow: SnowController::new(),
             requested_skins: HashMap::new(),
             logo_raw,
             creeper_raw,
@@ -3422,6 +3441,10 @@ impl eframe::App for MilwhyApp {
 
         let s = tr(self.cfg.language);
 
+        if self.page == Page::Dev && !self.is_dev_owner() {
+            self.page = Page::Home;
+        }
+        self.mascot.begin_frame(ctx, self.page);
         ui::sidebar::show(self, ctx, &p, &s);
 
         ui::bottom_dock::show(self, ctx, &p, &s);
@@ -3446,8 +3469,29 @@ impl eframe::App for MilwhyApp {
                     Page::Mods => ui::mods::show(self, ui, &p, &s),
                     Page::Console => ui::console::show(self, ui, &p, &s),
                     Page::Settings => ui::settings::show(self, ui, &p, &s),
+                    Page::Dev => ui::dev::show(self, ui, &p, &s),
                 }
             });
+
+        let mascot_blocked = !self.cfg.first_run_done
+            || self.fabric_modal_open
+            || self.create_modal_open
+            || self.edit_modal_open
+            || self.folder_modal.is_some()
+            || self.confirm_delete_build.is_some()
+            || self.perf_warning.is_some();
+        let dev_override = if self.is_dev_owner() {
+            self.cfg.mascot.dev_season
+        } else {
+            None
+        };
+        self.mascot.set_dev_override(dev_override);
+        let mascot_pos_changed =
+            self.mascot
+                .update_and_draw(ctx, self.page, &mut self.cfg.mascot, &p, mascot_blocked);
+        if mascot_pos_changed {
+            self.save_cfg();
+        }
 
         if !self.cfg.first_run_done {
             self.show_first_run_modal(ctx, &p);
@@ -3544,6 +3588,12 @@ impl eframe::App for MilwhyApp {
                         });
                 });
         }
+        self.snow.update_and_draw(
+            ctx,
+            self.is_dev_owner(),
+            self.cfg.winter_snow_enabled,
+            self.cfg.compact_sidebar,
+        );
     }
 }
 

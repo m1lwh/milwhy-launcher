@@ -1,0 +1,1397 @@
+{
+  "pack": "Milwhario Fox Christmas Mascot Animation Pack",
+  "version": "1.1.0-christmas",
+  "format": "GIF",
+  "canvas": [
+    256,
+    256
+  ],
+  "transparent_background": true,
+  "animation_count": 72,
+  "groups": [
+    {
+      "name": "Базовые состояния",
+      "animations": [
+        "idle",
+        "idle-breathe",
+        "idle-bob",
+        "idle-sway",
+        "idle-blink",
+        "idle-look-around"
+      ]
+    },
+    {
+      "name": "Передвижение",
+      "animations": [
+        "walk",
+        "walk-left",
+        "walk-right",
+        "walk-slow",
+        "run",
+        "sprint"
+      ]
+    },
+    {
+      "name": "Прыжки и физика",
+      "animations": [
+        "jump",
+        "jump-high",
+        "hop",
+        "double-hop",
+        "fall",
+        "land"
+      ]
+    },
+    {
+      "name": "Отдых",
+      "animations": [
+        "sit",
+        "sit-idle",
+        "sleep",
+        "sleep-deep",
+        "wake-up",
+        "yawn"
+      ]
+    },
+    {
+      "name": "Позитивные эмоции",
+      "animations": [
+        "happy",
+        "excited",
+        "blush",
+        "love",
+        "laugh",
+        "shy"
+      ]
+    },
+    {
+      "name": "Реакции",
+      "animations": [
+        "surprised",
+        "confused",
+        "angry",
+        "sad",
+        "dizzy",
+        "hurt"
+      ]
+    },
+    {
+      "name": "Жесты и общение",
+      "animations": [
+        "wave",
+        "point",
+        "shrug",
+        "nod",
+        "head-shake",
+        "thinking"
+      ]
+    },
+    {
+      "name": "Танцы",
+      "animations": [
+        "dance",
+        "dance-bounce",
+        "dance-sway",
+        "spin",
+        "wiggle",
+        "groove"
+      ]
+    },
+    {
+      "name": "Состояния интерфейса",
+      "animations": [
+        "loading",
+        "waiting",
+        "success",
+        "error",
+        "warning",
+        "attention"
+      ]
+    },
+    {
+      "name": "Переходы и эффекты",
+      "animations": [
+        "appear",
+        "disappear",
+        "pop-in",
+        "pop-out",
+        "hover",
+        "pulse"
+      ]
+    },
+    {
+      "name": "Лисьи движения",
+      "animations": [
+        "tail-wag",
+        "ear-twitch",
+        "fox-bounce",
+        "fox-curl",
+        "playful",
+        "pounce"
+      ]
+    },
+    {
+      "name": "Игровые события",
+      "animations": [
+        "victory",
+        "defeat",
+        "typing",
+        "gaming",
+        "level-up",
+        "achievement"
+      ]
+    }
+  ],
+  "animations": [
+    {
+      "name": "idle",
+      "group": "Базовые состояния",
+      "description": "Обычное спокойное состояние маскота.",
+      "sequence": [
+        0,
+        1
+      ],
+      "motion": "breathe",
+      "effect": "none",
+      "duration": 145,
+      "file": "animations/idle.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "idle-breathe",
+      "group": "Базовые состояния",
+      "description": "Мягкое дыхание: лёгкое сжатие и подъём корпуса.",
+      "sequence": [
+        0,
+        0,
+        1,
+        0
+      ],
+      "motion": "breathe-soft",
+      "effect": "none",
+      "duration": 160,
+      "file": "animations/idle-breathe.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "idle-bob",
+      "group": "Базовые состояния",
+      "description": "Небольшое покачивание вверх-вниз.",
+      "sequence": [
+        0,
+        1,
+        0,
+        1
+      ],
+      "motion": "bob",
+      "effect": "none",
+      "duration": 120,
+      "file": "animations/idle-bob.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "idle-sway",
+      "group": "Базовые состояния",
+      "description": "Спокойное покачивание из стороны в сторону.",
+      "sequence": [
+        0,
+        0,
+        1,
+        0
+      ],
+      "motion": "sway",
+      "effect": "none",
+      "duration": 135,
+      "file": "animations/idle-sway.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "idle-blink",
+      "group": "Базовые состояния",
+      "description": "Периодическое моргание.",
+      "sequence": [
+        0,
+        1,
+        0,
+        0
+      ],
+      "motion": "blink",
+      "effect": "none",
+      "duration": 180,
+      "file": "animations/idle-blink.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "idle-look-around",
+      "group": "Базовые состояния",
+      "description": "Маскот оглядывается по сторонам.",
+      "sequence": [
+        0,
+        3,
+        0,
+        15,
+        0
+      ],
+      "motion": "look",
+      "effect": "question",
+      "duration": 150,
+      "file": "animations/idle-look-around.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "walk",
+      "group": "Передвижение",
+      "description": "Обычная ходьба.",
+      "sequence": [
+        4,
+        5,
+        4,
+        5
+      ],
+      "motion": "walk",
+      "effect": "dust",
+      "duration": 95,
+      "file": "animations/walk.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "walk-left",
+      "group": "Передвижение",
+      "description": "Ходьба влево (зеркальный цикл).",
+      "sequence": [
+        5,
+        4,
+        5,
+        4
+      ],
+      "motion": "walk-left",
+      "effect": "dust",
+      "duration": 95,
+      "file": "animations/walk-left.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "walk-right",
+      "group": "Передвижение",
+      "description": "Ходьба вправо.",
+      "sequence": [
+        4,
+        5,
+        4,
+        5
+      ],
+      "motion": "walk-right",
+      "effect": "dust",
+      "duration": 95,
+      "file": "animations/walk-right.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "walk-slow",
+      "group": "Передвижение",
+      "description": "Медленная, размеренная ходьба.",
+      "sequence": [
+        4,
+        5,
+        4,
+        5
+      ],
+      "motion": "walk-slow",
+      "effect": "none",
+      "duration": 150,
+      "file": "animations/walk-slow.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "run",
+      "group": "Передвижение",
+      "description": "Бег.",
+      "sequence": [
+        6,
+        7,
+        6,
+        7
+      ],
+      "motion": "run",
+      "effect": "dust",
+      "duration": 65,
+      "file": "animations/run.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "sprint",
+      "group": "Передвижение",
+      "description": "Быстрый спринт с более резким наклоном.",
+      "sequence": [
+        6,
+        7,
+        6,
+        7,
+        6,
+        7
+      ],
+      "motion": "sprint",
+      "effect": "speed",
+      "duration": 48,
+      "file": "animations/sprint.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "jump",
+      "group": "Прыжки и физика",
+      "description": "Обычный прыжок.",
+      "sequence": [
+        0,
+        8,
+        9,
+        10,
+        0
+      ],
+      "motion": "jump",
+      "effect": "dust",
+      "duration": 90,
+      "file": "animations/jump.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "jump-high",
+      "group": "Прыжки и физика",
+      "description": "Высокий энергичный прыжок.",
+      "sequence": [
+        0,
+        8,
+        9,
+        8,
+        10,
+        0
+      ],
+      "motion": "jump-high",
+      "effect": "stars",
+      "duration": 75,
+      "file": "animations/jump-high.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "hop",
+      "group": "Прыжки и физика",
+      "description": "Короткий лёгкий подпрыгивающий жест.",
+      "sequence": [
+        0,
+        8,
+        0,
+        8,
+        0
+      ],
+      "motion": "hop",
+      "effect": "none",
+      "duration": 105,
+      "file": "animations/hop.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "double-hop",
+      "group": "Прыжки и физика",
+      "description": "Два последовательных прыжка.",
+      "sequence": [
+        0,
+        8,
+        0,
+        8,
+        9,
+        10,
+        0
+      ],
+      "motion": "double-hop",
+      "effect": "stars",
+      "duration": 70,
+      "file": "animations/double-hop.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "fall",
+      "group": "Прыжки и физика",
+      "description": "Падение с небольшим вращением.",
+      "sequence": [
+        8,
+        9,
+        10,
+        10
+      ],
+      "motion": "fall",
+      "effect": "speed",
+      "duration": 95,
+      "file": "animations/fall.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "land",
+      "group": "Прыжки и физика",
+      "description": "Приземление с амортизацией.",
+      "sequence": [
+        8,
+        9,
+        10,
+        10,
+        0
+      ],
+      "motion": "land",
+      "effect": "dust",
+      "duration": 85,
+      "file": "animations/land.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "sit",
+      "group": "Отдых",
+      "description": "Спокойно сидит.",
+      "sequence": [
+        11,
+        11,
+        11,
+        11
+      ],
+      "motion": "breathe-soft",
+      "effect": "none",
+      "duration": 160,
+      "file": "animations/sit.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "sit-idle",
+      "group": "Отдых",
+      "description": "Сидячая поза с лёгким покачиванием.",
+      "sequence": [
+        11,
+        11,
+        11,
+        11
+      ],
+      "motion": "sway",
+      "effect": "none",
+      "duration": 145,
+      "file": "animations/sit-idle.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "sleep",
+      "group": "Отдых",
+      "description": "Засыпает и спокойно спит.",
+      "sequence": [
+        11,
+        12,
+        13,
+        13,
+        12
+      ],
+      "motion": "sleep",
+      "effect": "zzz",
+      "duration": 230,
+      "file": "animations/sleep.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "sleep-deep",
+      "group": "Отдых",
+      "description": "Глубокий сон с размеренным движением.",
+      "sequence": [
+        13,
+        13,
+        12,
+        13
+      ],
+      "motion": "sleep",
+      "effect": "zzz",
+      "duration": 300,
+      "file": "animations/sleep-deep.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "wake-up",
+      "group": "Отдых",
+      "description": "Пробуждение после сна.",
+      "sequence": [
+        13,
+        12,
+        11,
+        0,
+        1,
+        0
+      ],
+      "motion": "wake",
+      "effect": "none",
+      "duration": 125,
+      "file": "animations/wake-up.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "yawn",
+      "group": "Отдых",
+      "description": "Потягивание/сонное пробуждение.",
+      "sequence": [
+        13,
+        12,
+        11,
+        12
+      ],
+      "motion": "yawn",
+      "effect": "zzz",
+      "duration": 175,
+      "file": "animations/yawn.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "happy",
+      "group": "Позитивные эмоции",
+      "description": "Радостная реакция.",
+      "sequence": [
+        0,
+        2,
+        0,
+        2
+      ],
+      "motion": "happy",
+      "effect": "hearts",
+      "duration": 125,
+      "file": "animations/happy.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "excited",
+      "group": "Позитивные эмоции",
+      "description": "Очень радостное подпрыгивание.",
+      "sequence": [
+        2,
+        8,
+        9,
+        2
+      ],
+      "motion": "excited",
+      "effect": "stars",
+      "duration": 85,
+      "file": "animations/excited.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "blush",
+      "group": "Позитивные эмоции",
+      "description": "Смущённая реакция с сердечком.",
+      "sequence": [
+        2,
+        2,
+        0,
+        2
+      ],
+      "motion": "shy",
+      "effect": "hearts",
+      "duration": 180,
+      "file": "animations/blush.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "love",
+      "group": "Позитивные эмоции",
+      "description": "Маскот показывает симпатию; появляются сердечки.",
+      "sequence": [
+        2,
+        2,
+        2,
+        0
+      ],
+      "motion": "love",
+      "effect": "hearts",
+      "duration": 190,
+      "file": "animations/love.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "laugh",
+      "group": "Позитивные эмоции",
+      "description": "Весёлое покачивание от смеха.",
+      "sequence": [
+        2,
+        0,
+        2,
+        0
+      ],
+      "motion": "laugh",
+      "effect": "sparkles",
+      "duration": 115,
+      "file": "animations/laugh.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "shy",
+      "group": "Позитивные эмоции",
+      "description": "Смущённо прячется и слегка покачивается.",
+      "sequence": [
+        2,
+        3,
+        2,
+        3
+      ],
+      "motion": "shy",
+      "effect": "sweat",
+      "duration": 155,
+      "file": "animations/shy.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "surprised",
+      "group": "Реакции",
+      "description": "Удивлённая реакция.",
+      "sequence": [
+        15,
+        15,
+        0,
+        15
+      ],
+      "motion": "surprise",
+      "effect": "exclamation",
+      "duration": 115,
+      "file": "animations/surprised.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "confused",
+      "group": "Реакции",
+      "description": "Недоумение с вопросительным знаком.",
+      "sequence": [
+        3,
+        3,
+        0,
+        3
+      ],
+      "motion": "confused",
+      "effect": "question",
+      "duration": 175,
+      "file": "animations/confused.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "angry",
+      "group": "Реакции",
+      "description": "Сердитая реакция.",
+      "sequence": [
+        14,
+        14,
+        14,
+        0
+      ],
+      "motion": "angry",
+      "effect": "anger",
+      "duration": 100,
+      "file": "animations/angry.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "sad",
+      "group": "Реакции",
+      "description": "Грустное покачивание.",
+      "sequence": [
+        3,
+        0,
+        3,
+        0
+      ],
+      "motion": "sad",
+      "effect": "rain",
+      "duration": 185,
+      "file": "animations/sad.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "dizzy",
+      "group": "Реакции",
+      "description": "Головокружение после резкого движения.",
+      "sequence": [
+        15,
+        3,
+        15,
+        3
+      ],
+      "motion": "dizzy",
+      "effect": "stars",
+      "duration": 105,
+      "file": "animations/dizzy.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "hurt",
+      "group": "Реакции",
+      "description": "Короткая реакция на урон/неприятность.",
+      "sequence": [
+        15,
+        14,
+        3,
+        0
+      ],
+      "motion": "hurt",
+      "effect": "impact",
+      "duration": 95,
+      "file": "animations/hurt.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "wave",
+      "group": "Жесты и общение",
+      "description": "Приветствие лёгким покачиванием корпуса.",
+      "sequence": [
+        0,
+        2,
+        0,
+        2
+      ],
+      "motion": "wave",
+      "effect": "sparkles",
+      "duration": 120,
+      "file": "animations/wave.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "point",
+      "group": "Жесты и общение",
+      "description": "Указывает на что-то рядом (условный UI-жест).",
+      "sequence": [
+        3,
+        0,
+        3,
+        0
+      ],
+      "motion": "point",
+      "effect": "question",
+      "duration": 155,
+      "file": "animations/point.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "shrug",
+      "group": "Жесты и общение",
+      "description": "Пожимает плечами / не знает ответа.",
+      "sequence": [
+        3,
+        0,
+        3,
+        0
+      ],
+      "motion": "shrug",
+      "effect": "question",
+      "duration": 190,
+      "file": "animations/shrug.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "nod",
+      "group": "Жесты и общение",
+      "description": "Небольшой утвердительный кивок.",
+      "sequence": [
+        0,
+        0,
+        1,
+        0
+      ],
+      "motion": "nod",
+      "effect": "none",
+      "duration": 110,
+      "file": "animations/nod.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "head-shake",
+      "group": "Жесты и общение",
+      "description": "Отрицательно качает головой.",
+      "sequence": [
+        0,
+        3,
+        0,
+        3
+      ],
+      "motion": "headshake",
+      "effect": "none",
+      "duration": 115,
+      "file": "animations/head-shake.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "thinking",
+      "group": "Жесты и общение",
+      "description": "Задумчивое состояние с вопросительным знаком.",
+      "sequence": [
+        3,
+        0,
+        3,
+        0
+      ],
+      "motion": "think",
+      "effect": "question",
+      "duration": 200,
+      "file": "animations/thinking.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "dance",
+      "group": "Танцы",
+      "description": "Простой весёлый танец.",
+      "sequence": [
+        2,
+        4,
+        5,
+        2,
+        5,
+        4
+      ],
+      "motion": "dance",
+      "effect": "sparkles",
+      "duration": 90,
+      "file": "animations/dance.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "dance-bounce",
+      "group": "Танцы",
+      "description": "Танец с подпрыгиваниями.",
+      "sequence": [
+        8,
+        0,
+        8,
+        0,
+        9,
+        0
+      ],
+      "motion": "dance-bounce",
+      "effect": "stars",
+      "duration": 80,
+      "file": "animations/dance-bounce.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "dance-sway",
+      "group": "Танцы",
+      "description": "Танец с покачиванием.",
+      "sequence": [
+        0,
+        2,
+        0,
+        2
+      ],
+      "motion": "dance-sway",
+      "effect": "sparkles",
+      "duration": 110,
+      "file": "animations/dance-sway.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "spin",
+      "group": "Танцы",
+      "description": "Короткое вращение персонажа.",
+      "sequence": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "motion": "spin",
+      "effect": "stars",
+      "duration": 65,
+      "file": "animations/spin.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "wiggle",
+      "group": "Танцы",
+      "description": "Быстрое забавное покачивание.",
+      "sequence": [
+        0,
+        2,
+        0,
+        3
+      ],
+      "motion": "wiggle",
+      "effect": "sparkles",
+      "duration": 75,
+      "file": "animations/wiggle.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "groove",
+      "group": "Танцы",
+      "description": "Ритмичное движение под музыку.",
+      "sequence": [
+        4,
+        2,
+        5,
+        2
+      ],
+      "motion": "groove",
+      "effect": "notes",
+      "duration": 105,
+      "file": "animations/groove.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "loading",
+      "group": "Состояния интерфейса",
+      "description": "Ожидание загрузки.",
+      "sequence": [
+        0,
+        1,
+        0,
+        3
+      ],
+      "motion": "loading",
+      "effect": "dots",
+      "duration": 180,
+      "file": "animations/loading.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "waiting",
+      "group": "Состояния интерфейса",
+      "description": "Спокойно ждёт действия пользователя.",
+      "sequence": [
+        0,
+        0,
+        1,
+        0
+      ],
+      "motion": "wait",
+      "effect": "dots",
+      "duration": 220,
+      "file": "animations/waiting.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "success",
+      "group": "Состояния интерфейса",
+      "description": "Показывает успешное завершение операции.",
+      "sequence": [
+        2,
+        8,
+        0,
+        2
+      ],
+      "motion": "success",
+      "effect": "check",
+      "duration": 125,
+      "file": "animations/success.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "error",
+      "group": "Состояния интерфейса",
+      "description": "Показывает ошибку.",
+      "sequence": [
+        15,
+        14,
+        15,
+        3
+      ],
+      "motion": "error",
+      "effect": "cross",
+      "duration": 140,
+      "file": "animations/error.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "warning",
+      "group": "Состояния интерфейса",
+      "description": "Предупреждающая реакция.",
+      "sequence": [
+        3,
+        15,
+        3,
+        15
+      ],
+      "motion": "warning",
+      "effect": "exclamation",
+      "duration": 170,
+      "file": "animations/warning.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "attention",
+      "group": "Состояния интерфейса",
+      "description": "Привлекает внимание пользователя.",
+      "sequence": [
+        0,
+        15,
+        0,
+        15
+      ],
+      "motion": "attention",
+      "effect": "exclamation",
+      "duration": 100,
+      "file": "animations/attention.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "appear",
+      "group": "Переходы и эффекты",
+      "description": "Плавное появление из уменьшенного размера.",
+      "sequence": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "motion": "appear",
+      "effect": "sparkles",
+      "duration": 70,
+      "file": "animations/appear.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "disappear",
+      "group": "Переходы и эффекты",
+      "description": "Плавное исчезновение с уменьшением.",
+      "sequence": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "motion": "disappear",
+      "effect": "none",
+      "duration": 70,
+      "file": "animations/disappear.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "pop-in",
+      "group": "Переходы и эффекты",
+      "description": "Быстрое появление с пружинящим эффектом.",
+      "sequence": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "motion": "pop",
+      "effect": "stars",
+      "duration": 65,
+      "file": "animations/pop-in.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "pop-out",
+      "group": "Переходы и эффекты",
+      "description": "Быстрое уменьшение и исчезновение.",
+      "sequence": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "motion": "popout",
+      "effect": "none",
+      "duration": 65,
+      "file": "animations/pop-out.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "hover",
+      "group": "Переходы и эффекты",
+      "description": "Плавное парение над нижней точкой.",
+      "sequence": [
+        0,
+        0,
+        1,
+        0
+      ],
+      "motion": "hover",
+      "effect": "none",
+      "duration": 130,
+      "file": "animations/hover.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "pulse",
+      "group": "Переходы и эффекты",
+      "description": "Мягкая пульсация для выделения маскота.",
+      "sequence": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "motion": "pulse",
+      "effect": "none",
+      "duration": 115,
+      "file": "animations/pulse.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "tail-wag",
+      "group": "Лисьи движения",
+      "description": "Покачивание маскота, имитирующее движение хвоста.",
+      "sequence": [
+        0,
+        1,
+        0,
+        1
+      ],
+      "motion": "tail",
+      "effect": "sparkles",
+      "duration": 100,
+      "file": "animations/tail-wag.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "ear-twitch",
+      "group": "Лисьи движения",
+      "description": "Короткие резкие подёргивания.",
+      "sequence": [
+        0,
+        15,
+        0,
+        0
+      ],
+      "motion": "twitch",
+      "effect": "none",
+      "duration": 90,
+      "file": "animations/ear-twitch.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "fox-bounce",
+      "group": "Лисьи движения",
+      "description": "Пружинистое лисье подпрыгивание.",
+      "sequence": [
+        0,
+        8,
+        9,
+        0
+      ],
+      "motion": "bounce",
+      "effect": "stars",
+      "duration": 85,
+      "file": "animations/fox-bounce.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "fox-curl",
+      "group": "Лисьи движения",
+      "description": "Сворачивается в уютную позу.",
+      "sequence": [
+        11,
+        12,
+        13,
+        12
+      ],
+      "motion": "curl",
+      "effect": "zzz",
+      "duration": 190,
+      "file": "animations/fox-curl.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "playful",
+      "group": "Лисьи движения",
+      "description": "Игривое движение с быстрым изменением позы.",
+      "sequence": [
+        2,
+        3,
+        8,
+        2
+      ],
+      "motion": "playful",
+      "effect": "hearts",
+      "duration": 90,
+      "file": "animations/playful.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "pounce",
+      "group": "Лисьи движения",
+      "description": "Короткий рывок вперёд и возврат.",
+      "sequence": [
+        0,
+        8,
+        6,
+        7,
+        0
+      ],
+      "motion": "pounce",
+      "effect": "speed",
+      "duration": 70,
+      "file": "animations/pounce.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "victory",
+      "group": "Игровые события",
+      "description": "Победная радостная реакция.",
+      "sequence": [
+        2,
+        8,
+        9,
+        2
+      ],
+      "motion": "victory",
+      "effect": "stars",
+      "duration": 95,
+      "file": "animations/victory.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "defeat",
+      "group": "Игровые события",
+      "description": "Усталое/расстроенное состояние.",
+      "sequence": [
+        3,
+        13,
+        3,
+        0
+      ],
+      "motion": "defeat",
+      "effect": "rain",
+      "duration": 190,
+      "file": "animations/defeat.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "typing",
+      "group": "Игровые события",
+      "description": "Ритмичная анимация ожидания ввода.",
+      "sequence": [
+        0,
+        1,
+        0,
+        3
+      ],
+      "motion": "typing",
+      "effect": "dots",
+      "duration": 130,
+      "file": "animations/typing.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "gaming",
+      "group": "Игровые события",
+      "description": "Сосредоточенное состояние во время игры.",
+      "sequence": [
+        0,
+        3,
+        0,
+        1
+      ],
+      "motion": "gaming",
+      "effect": "none",
+      "duration": 150,
+      "file": "animations/gaming.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "level-up",
+      "group": "Игровые события",
+      "description": "Анимация повышения уровня.",
+      "sequence": [
+        0,
+        8,
+        2,
+        9,
+        2
+      ],
+      "motion": "levelup",
+      "effect": "stars",
+      "duration": 85,
+      "file": "animations/level-up.gif",
+      "frames": 10,
+      "loop": "infinite"
+    },
+    {
+      "name": "achievement",
+      "group": "Игровые события",
+      "description": "Реакция на получение достижения.",
+      "sequence": [
+        2,
+        8,
+        0,
+        2
+      ],
+      "motion": "achievement",
+      "effect": "sparkles",
+      "duration": 110,
+      "file": "animations/achievement.gif",
+      "frames": 10,
+      "loop": "infinite"
+    }
+  ],
+  "seasonal_theme": "christmas",
+  "seasonal_features": [
+    "Santa hat",
+    "red-and-green scarf with bell",
+    "pixel snowflakes",
+    "subtle snowfall accents"
+  ],
+  "same_animation_ids_as_base_pack": true
+}

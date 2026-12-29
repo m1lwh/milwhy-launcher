@@ -1,7 +1,9 @@
 use crate::models::config::{CustomTheme, LauncherConfig, ThemeKind};
 use crate::models::version::ModLoader;
 use crate::ui::icons::{self, Icon};
-use egui::{Color32, CornerRadius, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2};
+use egui::{
+    Color32, CornerRadius, CursorIcon, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, Vec2,
+};
 
 #[derive(Debug, Clone, Copy)]
 pub struct Palette {
@@ -278,7 +280,11 @@ pub fn sample_gradient(colors: &[[u8; 3]], t: f64) -> [u8; 3] {
     let f = (pos - pos.floor()) as f32;
     let a = colors[i];
     let b = colors[j];
-    let mix = |x: u8, y: u8| -> u8 { (x as f32 * (1.0 - f) + y as f32 * f).round().clamp(0.0, 255.0) as u8 };
+    let mix = |x: u8, y: u8| -> u8 {
+        (x as f32 * (1.0 - f) + y as f32 * f)
+            .round()
+            .clamp(0.0, 255.0) as u8
+    };
     [mix(a[0], b[0]), mix(a[1], b[1]), mix(a[2], b[2])]
 }
 
@@ -291,7 +297,10 @@ pub fn theme_gradient_colors(ct: &CustomTheme, phase: f64) -> ([u8; 3], [u8; 3])
         return (colors[0], colors[0]);
     }
     let t = phase;
-    (sample_gradient(&colors, t), sample_gradient(&colors, t + 0.22))
+    (
+        sample_gradient(&colors, t),
+        sample_gradient(&colors, t + 0.22),
+    )
 }
 
 pub fn luminance(c: Color32) -> f32 {
@@ -301,18 +310,42 @@ pub fn luminance(c: Color32) -> f32 {
 pub fn loader_tag_colors(loader: ModLoader, p: &Palette) -> (Color32, Color32) {
     if !p.is_dark {
         return match loader {
-            ModLoader::Vanilla => (Color32::from_rgb(6, 118, 71), Color32::from_rgb(220, 250, 235)),
-            ModLoader::Fabric => (Color32::from_rgb(109, 40, 217), Color32::from_rgb(237, 233, 254)),
-            ModLoader::Forge | ModLoader::NeoForge => (Color32::from_rgb(180, 83, 9), Color32::from_rgb(254, 243, 199)),
-            ModLoader::Quilt => (Color32::from_rgb(3, 105, 161), Color32::from_rgb(224, 242, 254)),
+            ModLoader::Vanilla => (
+                Color32::from_rgb(6, 118, 71),
+                Color32::from_rgb(220, 250, 235),
+            ),
+            ModLoader::Fabric => (
+                Color32::from_rgb(109, 40, 217),
+                Color32::from_rgb(237, 233, 254),
+            ),
+            ModLoader::Forge | ModLoader::NeoForge => (
+                Color32::from_rgb(180, 83, 9),
+                Color32::from_rgb(254, 243, 199),
+            ),
+            ModLoader::Quilt => (
+                Color32::from_rgb(3, 105, 161),
+                Color32::from_rgb(224, 242, 254),
+            ),
             _ => (p.text_muted, p.card_hover),
         };
     }
     match loader {
-        ModLoader::Vanilla => (Color32::from_rgb(46, 238, 152), Color32::from_rgb(10, 48, 36)),
-        ModLoader::Fabric => (Color32::from_rgb(216, 180, 254), Color32::from_rgb(56, 24, 102)),
-        ModLoader::Forge | ModLoader::NeoForge => (Color32::from_rgb(252, 211, 77), Color32::from_rgb(58, 42, 16)),
-        ModLoader::Quilt => (Color32::from_rgb(125, 211, 252), Color32::from_rgb(14, 46, 72)),
+        ModLoader::Vanilla => (
+            Color32::from_rgb(46, 238, 152),
+            Color32::from_rgb(10, 48, 36),
+        ),
+        ModLoader::Fabric => (
+            Color32::from_rgb(216, 180, 254),
+            Color32::from_rgb(56, 24, 102),
+        ),
+        ModLoader::Forge | ModLoader::NeoForge => (
+            Color32::from_rgb(252, 211, 77),
+            Color32::from_rgb(58, 42, 16),
+        ),
+        ModLoader::Quilt => (
+            Color32::from_rgb(125, 211, 252),
+            Color32::from_rgb(14, 46, 72),
+        ),
         _ => (p.text_muted, p.card_hover),
     }
 }
@@ -405,12 +438,31 @@ pub fn mono_font(size: f32) -> FontId {
     FontId::new(size, egui::FontFamily::Monospace)
 }
 
-pub fn draw_card_frame(p: &Palette) -> egui::Frame {
-    egui::Frame::new()
-        .fill(p.card)
-        .stroke(Stroke::new(1.0_f32, p.border))
-        .corner_radius(CornerRadius::same(p.radius.min(22)))
-        .inner_margin(egui::Margin::same(16))
+/// Card frame wrapper. Showing it also registers the card's top edge as a
+/// landing block for the desktop mascot (so a mascot dropped over empty space
+/// can fall onto the nearest card below instead of floating in mid-air).
+pub struct CardFrame(egui::Frame);
+
+impl CardFrame {
+    pub fn show<R>(
+        self,
+        ui: &mut egui::Ui,
+        add_contents: impl FnOnce(&mut egui::Ui) -> R,
+    ) -> egui::InnerResponse<R> {
+        let inner = self.0.show(ui, add_contents);
+        crate::mascot::register_block(ui, inner.response.rect);
+        inner
+    }
+}
+
+pub fn draw_card_frame(p: &Palette) -> CardFrame {
+    CardFrame(
+        egui::Frame::new()
+            .fill(p.card)
+            .stroke(Stroke::new(1.0_f32, p.border))
+            .corner_radius(CornerRadius::same(p.radius.min(22)))
+            .inner_margin(egui::Margin::same(16)),
+    )
 }
 
 pub fn draw_badge(ui: &mut egui::Ui, text: &str, fg: Color32, bg: Color32) {
@@ -425,7 +477,15 @@ pub fn draw_badge(ui: &mut egui::Ui, text: &str, fg: Color32, bg: Color32) {
 
 pub fn draw_hero_banner(painter: &Painter, rect: Rect, p: &Palette, time: f64, animated: bool) {
     let rounding = CornerRadius::same(p.radius.saturating_add(4).min(24));
-    painter.rect_filled(rect, rounding, if p.is_dark { Color32::from_rgb(8, 12, 18) } else { p.surface });
+    painter.rect_filled(
+        rect,
+        rounding,
+        if p.is_dark {
+            Color32::from_rgb(8, 12, 18)
+        } else {
+            p.surface
+        },
+    );
 
     let clip = painter.with_clip_rect(rect);
     let t = if animated { time } else { 0.0 };
@@ -434,15 +494,33 @@ pub fn draw_hero_banner(painter: &Painter, rect: Rect, p: &Palette, time: f64, a
         rect.left() + 80.0 + (t * 0.25).sin() as f32 * 14.0,
         rect.top() + 18.0 + (t * 0.35).cos() as f32 * 8.0,
     );
-    clip.circle_filled(orb_tl, 230.0, p.accent.gamma_multiply(if p.is_dark { 0.14 } else { 0.10 }));
-    clip.circle_filled(orb_tl, 120.0, p.accent.gamma_multiply(if p.is_dark { 0.12 } else { 0.08 }));
+    clip.circle_filled(
+        orb_tl,
+        230.0,
+        p.accent.gamma_multiply(if p.is_dark { 0.14 } else { 0.10 }),
+    );
+    clip.circle_filled(
+        orb_tl,
+        120.0,
+        p.accent.gamma_multiply(if p.is_dark { 0.12 } else { 0.08 }),
+    );
 
     let orb_br = Pos2::new(
         rect.right() - 70.0 + (t * 0.22).cos() as f32 * 16.0,
         rect.bottom() - 10.0,
     );
-    clip.circle_filled(orb_br, 240.0, p.accent_secondary.gamma_multiply(if p.is_dark { 0.22 } else { 0.10 }));
-    clip.circle_filled(orb_br, 115.0, p.accent_secondary.gamma_multiply(if p.is_dark { 0.16 } else { 0.07 }));
+    clip.circle_filled(
+        orb_br,
+        240.0,
+        p.accent_secondary
+            .gamma_multiply(if p.is_dark { 0.22 } else { 0.10 }),
+    );
+    clip.circle_filled(
+        orb_br,
+        115.0,
+        p.accent_secondary
+            .gamma_multiply(if p.is_dark { 0.16 } else { 0.07 }),
+    );
 
     let curve_pts: Vec<Pos2> = (0..=28)
         .map(|i| {
@@ -454,7 +532,10 @@ pub fn draw_hero_banner(painter: &Painter, rect: Rect, p: &Palette, time: f64, a
         .collect();
     clip.add(egui::Shape::line(
         curve_pts,
-        Stroke::new(3.5_f32, p.accent.gamma_multiply(if p.is_dark { 0.16 } else { 0.20 })),
+        Stroke::new(
+            3.5_f32,
+            p.accent.gamma_multiply(if p.is_dark { 0.16 } else { 0.20 }),
+        ),
     ));
 
     let pixels = [
@@ -474,8 +555,15 @@ pub fn draw_hero_banner(painter: &Painter, rect: Rect, p: &Palette, time: f64, a
         } else {
             0.0
         };
-        let pos = Pos2::new(rect.left() + rect.width() * fx, rect.top() + rect.height() * fy + dy);
-        let col = if *is_acc { p.accent } else { p.accent_secondary };
+        let pos = Pos2::new(
+            rect.left() + rect.width() * fx,
+            rect.top() + rect.height() * fy + dy,
+        );
+        let col = if *is_acc {
+            p.accent
+        } else {
+            p.accent_secondary
+        };
         clip.rect_filled(
             Rect::from_center_size(pos, Vec2::splat(*sz)),
             CornerRadius::same(2),
@@ -486,7 +574,10 @@ pub fn draw_hero_banner(painter: &Painter, rect: Rect, p: &Palette, time: f64, a
     painter.rect_stroke(
         rect,
         rounding,
-        Stroke::new(1.0_f32, blend(p.accent, p.accent_secondary, 0.5).gamma_multiply(0.30)),
+        Stroke::new(
+            1.0_f32,
+            blend(p.accent, p.accent_secondary, 0.5).gamma_multiply(0.30),
+        ),
         StrokeKind::Inside,
     );
 }
@@ -550,7 +641,11 @@ pub fn recolor_for_theme(
                 (0.65 + (b - g).clamp(0.0, 0.7) * 0.5).clamp(0.0, 1.0)
             };
             let target = blend(p.accent, p.accent_secondary, mix_t);
-            let boost = if lum < 0.18 { 0.42 } else { (lum * 1.48).clamp(0.18, 1.18) };
+            let boost = if lum < 0.18 {
+                0.42
+            } else {
+                (lum * 1.48).clamp(0.18, 1.18)
+            };
             px[0] = (target.r() as f32 * boost).clamp(0.0, 255.0) as u8;
             px[1] = (target.g() as f32 * boost).clamp(0.0, 255.0) as u8;
             px[2] = (target.b() as f32 * boost).clamp(0.0, 255.0) as u8;
@@ -674,9 +769,15 @@ pub fn icon_button(
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
     }
     if ui.is_rect_visible(rect) {
-        let hover_t = ease_out(ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.18));
+        let hover_t = ease_out(
+            ui.ctx()
+                .animate_bool_with_time(resp.id, resp.hovered(), 0.18),
+        );
         let pressed = resp.is_pointer_button_down_on();
-        let press_t = ease_out(ui.ctx().animate_bool_with_time(resp.id.with("p"), pressed, 0.10));
+        let press_t = ease_out(
+            ui.ctx()
+                .animate_bool_with_time(resp.id.with("p"), pressed, 0.10),
+        );
         let draw_rect = rect.shrink(press_t * 1.8);
         let fill = blend(bg, hover_bg, hover_t);
         let border_col = blend(p.border, p.border_bright, hover_t);
@@ -737,12 +838,18 @@ pub fn action_button(
     }
     if ui.is_rect_visible(rect) {
         let hover_t = if enabled {
-            ease_out(ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.18))
+            ease_out(
+                ui.ctx()
+                    .animate_bool_with_time(resp.id, resp.hovered(), 0.18),
+            )
         } else {
             0.0
         };
         let pressed = enabled && resp.is_pointer_button_down_on();
-        let press_t = ease_out(ui.ctx().animate_bool_with_time(resp.id.with("p"), pressed, 0.10));
+        let press_t = ease_out(
+            ui.ctx()
+                .animate_bool_with_time(resp.id.with("p"), pressed, 0.10),
+        );
         let draw_rect = rect.shrink(press_t * 1.5);
         let alpha = if enabled { 1.0 } else { 0.45 };
         let fill = blend(bg, hover_bg, hover_t).gamma_multiply(alpha);
@@ -810,12 +917,18 @@ pub fn play_state_button(
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
         let hover_t = if enabled {
-            ease_out(ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.22))
+            ease_out(
+                ui.ctx()
+                    .animate_bool_with_time(resp.id, resp.hovered(), 0.22),
+            )
         } else {
             0.0
         };
         let pressed = enabled && resp.is_pointer_button_down_on();
-        let press_t = ease_out(ui.ctx().animate_bool_with_time(resp.id.with("p"), pressed, 0.12));
+        let press_t = ease_out(
+            ui.ctx()
+                .animate_bool_with_time(resp.id.with("p"), pressed, 0.12),
+        );
         let draw_rect = rect.shrink(press_t * 2.0);
         let rounding = CornerRadius::same(p.radius.min(20));
         let alpha = if enabled { 1.0 } else { 0.42 };
@@ -825,7 +938,11 @@ pub fn play_state_button(
                 deep_secondary,
                 secondary,
                 1.8_f32,
-                if p.is_dark { Color32::from_rgb(235, 224, 255) } else { secondary },
+                if p.is_dark {
+                    Color32::from_rgb(235, 224, 255)
+                } else {
+                    secondary
+                },
                 secondary.gamma_multiply(0.32),
             )
         } else if hover_t > 0.05 {
@@ -961,13 +1078,13 @@ pub fn styled_slider_u32(
                 .circle_filled(knob_c, 12.0 + ht * 3.0, p.accent.gamma_multiply(0.24 * ht));
         }
         let knob_r = 9.0 + ht * 1.4;
-        ui.painter()
-            .circle_filled(knob_c, knob_r, if p.is_dark { Color32::WHITE } else { p.accent });
-        ui.painter().circle_stroke(
+        ui.painter().circle_filled(
             knob_c,
             knob_r,
-            Stroke::new(2.0_f32, p.accent),
+            if p.is_dark { Color32::WHITE } else { p.accent },
         );
+        ui.painter()
+            .circle_stroke(knob_c, knob_r, Stroke::new(2.0_f32, p.accent));
     }
     changed
 }
@@ -989,19 +1106,21 @@ pub fn segmented_pill(
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
     }
     if ui.is_rect_visible(rect) {
-        let ht = ease_out(ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.16));
-        let st = ease_out(ui.ctx().animate_bool_with_time(resp.id.with("s"), selected, 0.20));
+        let ht = ease_out(
+            ui.ctx()
+                .animate_bool_with_time(resp.id, resp.hovered(), 0.16),
+        );
+        let st = ease_out(
+            ui.ctx()
+                .animate_bool_with_time(resp.id.with("s"), selected, 0.20),
+        );
         let cr = CornerRadius::same(9);
         let fill = blend(blend(p.surface, p.card_hover, ht), p.accent, st);
         let border = blend(blend(p.border, p.border_bright, ht), p.accent, st);
         let fg = blend(blend(p.text_muted, p.text, ht), p.accent_text, st);
         ui.painter().rect_filled(rect, cr, fill);
-        ui.painter().rect_stroke(
-            rect,
-            cr,
-            Stroke::new(1.0_f32, border),
-            StrokeKind::Inside,
-        );
+        ui.painter()
+            .rect_stroke(rect, cr, Stroke::new(1.0_f32, border), StrokeKind::Inside);
         ui.painter().galley(
             Pos2::new(
                 rect.center().x - galley.size().x * 0.5,
@@ -1022,11 +1141,11 @@ pub fn toggle_row(ui: &mut egui::Ui, value: &mut bool, label: &str, p: &Palette)
             changed = true;
         }
         let resp = ui.add(
-            egui::Label::new(
-                egui::RichText::new(label)
-                    .size(12.5)
-                    .color(if *value { p.text } else { p.text_muted }),
-            )
+            egui::Label::new(egui::RichText::new(label).size(12.5).color(if *value {
+                p.text
+            } else {
+                p.text_muted
+            }))
             .sense(egui::Sense::click()),
         );
         if resp.hovered() {
@@ -1047,7 +1166,11 @@ pub fn section_header(ui: &mut egui::Ui, icon: Icon, title: &str, p: &Palette) {
             .rect_filled(ir, CornerRadius::same(7), p.accent_soft);
         icons::draw(ui.painter(), ir.shrink(6.0), icon, p.accent, 1.65);
         ui.add_space(2.0);
-        ui.label(egui::RichText::new(title).font(bold_font(14.5)).color(p.text));
+        ui.label(
+            egui::RichText::new(title)
+                .font(bold_font(14.5))
+                .color(p.text),
+        );
     });
 }
 
@@ -1059,7 +1182,10 @@ pub fn toggle_switch(ui: &mut egui::Ui, on: bool, p: &Palette) -> egui::Response
     }
     if ui.is_rect_visible(rect) {
         let how_on = ease_out(ui.ctx().animate_bool_with_time(resp.id, on, 0.20));
-        let ht = ease_out(ui.ctx().animate_bool_with_time(resp.id.with("h"), resp.hovered(), 0.15));
+        let ht = ease_out(
+            ui.ctx()
+                .animate_bool_with_time(resp.id.with("h"), resp.hovered(), 0.15),
+        );
         let bg = blend(p.card_hover, p.accent, how_on);
         let border = blend(p.border_bright, p.accent, how_on.max(ht * 0.6));
         let r = rect.height() * 0.5;

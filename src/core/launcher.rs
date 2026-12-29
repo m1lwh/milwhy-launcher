@@ -2,7 +2,7 @@ use crate::core::downloader::{maven_to_path, rules_allow};
 use crate::core::ely::ensure_authlib_injector;
 use crate::core::java::{gamemode_available, pick_best_java, JavaInstall};
 use crate::core::milwhy_agent;
-use crate::core::milwhy_api::{mc_supports_quick_play, MILWHY_API_URL, QuickConnectTarget};
+use crate::core::milwhy_api::{mc_supports_quick_play, QuickConnectTarget, MILWHY_API_URL};
 use crate::models::account::{Account, AccountType};
 use crate::models::config::{GpuMode, JvmPreset, LauncherConfig};
 use crate::models::profile::ProfileOverrides;
@@ -57,8 +57,10 @@ pub fn build_launch_command(
         .and_then(|p| p.custom_java_path.as_deref())
         .filter(|s| !s.trim().is_empty() && *s != "auto")
         .unwrap_or(&cfg.java_mode);
-    let java_bin = pick_best_java(java_installs, effective_java_mode, required_java)
-        .ok_or_else(|| "Java не найдена! Установите OpenJDK или укажите путь в настройках.".to_string())?;
+    let java_bin =
+        pick_best_java(java_installs, effective_java_mode, required_java).ok_or_else(|| {
+            "Java не найдена! Установите OpenJDK или укажите путь в настройках.".to_string()
+        })?;
 
     let natives_dir = game_dir.join("versions").join(&child.id).join("natives");
     let _ = fs::create_dir_all(&natives_dir);
@@ -136,7 +138,11 @@ pub fn build_launch_command(
         .as_ref()
         .map(|a| a.id.as_str())
         .or_else(|| child.assets.as_deref())
-        .or_else(|| parent.and_then(|p| p.asset_index.as_ref()).map(|a| a.id.as_str()))
+        .or_else(|| {
+            parent
+                .and_then(|p| p.asset_index.as_ref())
+                .map(|a| a.id.as_str())
+        })
         .or_else(|| parent.and_then(|p| p.assets.as_deref()))
         .unwrap_or("legacy");
 
@@ -144,25 +150,48 @@ pub fn build_launch_command(
     vars.insert("auth_player_name", account.username.clone());
     vars.insert("version_name", child.id.clone());
     vars.insert("game_directory", instance_dir.to_string_lossy().to_string());
-    vars.insert("assets_root", game_dir.join("assets").to_string_lossy().to_string());
-    vars.insert("game_assets", game_dir.join("assets").join("virtual").join("legacy").to_string_lossy().to_string());
+    vars.insert(
+        "assets_root",
+        game_dir.join("assets").to_string_lossy().to_string(),
+    );
+    vars.insert(
+        "game_assets",
+        game_dir
+            .join("assets")
+            .join("virtual")
+            .join("legacy")
+            .to_string_lossy()
+            .to_string(),
+    );
     vars.insert("assets_index_name", assets_index.to_string());
     vars.insert("auth_uuid", account.uuid.clone());
     vars.insert("auth_access_token", account.display_token());
     vars.insert("clientid", "0".to_string());
     vars.insert("auth_xuid", "0".to_string());
     vars.insert("user_type", account.mojang_user_type().to_string());
-    vars.insert("version_type", child.kind.clone().unwrap_or_else(|| "release".to_string()));
-    vars.insert("natives_directory", natives_dir.to_string_lossy().to_string());
+    vars.insert(
+        "version_type",
+        child.kind.clone().unwrap_or_else(|| "release".to_string()),
+    );
+    vars.insert(
+        "natives_directory",
+        natives_dir.to_string_lossy().to_string(),
+    );
     vars.insert("launcher_name", "MilwhyLauncher".to_string());
     vars.insert("launcher_version", env!("CARGO_PKG_VERSION").to_string());
     vars.insert("classpath", classpath.clone());
     vars.insert("classpath_separator", cp_sep.to_string());
     vars.insert("library_directory", libs_dir.to_string_lossy().to_string());
     vars.insert("user_properties", "{}".to_string());
-    let eff_width = profile.and_then(|p| p.custom_width).unwrap_or(cfg.window_width);
-    let eff_height = profile.and_then(|p| p.custom_height).unwrap_or(cfg.window_height);
-    let eff_fullscreen = profile.and_then(|p| p.custom_fullscreen).unwrap_or(cfg.fullscreen);
+    let eff_width = profile
+        .and_then(|p| p.custom_width)
+        .unwrap_or(cfg.window_width);
+    let eff_height = profile
+        .and_then(|p| p.custom_height)
+        .unwrap_or(cfg.window_height);
+    let eff_fullscreen = profile
+        .and_then(|p| p.custom_fullscreen)
+        .unwrap_or(cfg.fullscreen);
     vars.insert("resolution_width", eff_width.to_string());
     vars.insert("resolution_height", eff_height.to_string());
 
@@ -307,7 +336,8 @@ pub fn build_launch_command(
         args.push(format!("-Dmilwhy.ipc.token={}", ipc_tok));
     }
 
-    let has_modern = child.arguments.is_some() || parent.and_then(|p| p.arguments.as_ref()).is_some();
+    let has_modern =
+        child.arguments.is_some() || parent.and_then(|p| p.arguments.as_ref()).is_some();
     if has_modern {
         let mut jvm_args_json = Vec::new();
         if let Some(p) = parent {
@@ -408,7 +438,10 @@ pub fn build_launch_command(
         GpuMode::Discrete => {
             env.push(("DRI_PRIME".to_string(), "1".to_string()));
             env.push(("__NV_PRIME_RENDER_OFFLOAD".to_string(), "1".to_string()));
-            env.push(("__GLX_VENDOR_LIBRARY_NAME".to_string(), "nvidia".to_string()));
+            env.push((
+                "__GLX_VENDOR_LIBRARY_NAME".to_string(),
+                "nvidia".to_string(),
+            ));
         }
     }
 
@@ -485,12 +518,10 @@ fn expand_json_args(items: &[&Value], vars: &HashMap<&str, String>, is_game: boo
                         .iter()
                         .filter_map(|v| serde_json::from_value(v.clone()).ok())
                         .collect();
-                    if parsed.iter().any(|r| {
-                        r.features
-                            .as_ref()
-                            .map(|f| !f.is_empty())
-                            .unwrap_or(false)
-                    }) {
+                    if parsed
+                        .iter()
+                        .any(|r| r.features.as_ref().map(|f| !f.is_empty()).unwrap_or(false))
+                    {
                         false
                     } else {
                         rules_allow(Some(&parsed))
@@ -579,7 +610,10 @@ pub fn spawn_game(cmd: LaunchCommand, tx: Sender<ProcessEvent>) -> Result<Child,
         thread::spawn(move || {
             let reader = BufReader::new(stderr);
             for line in reader.lines().map_while(Result::ok) {
-                if tx_err.send(ProcessEvent::Log(format!("[ERR] {}", line))).is_err() {
+                if tx_err
+                    .send(ProcessEvent::Log(format!("[ERR] {}", line)))
+                    .is_err()
+                {
                     break;
                 }
             }

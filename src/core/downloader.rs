@@ -103,7 +103,10 @@ pub fn maven_to_path(coord: &str) -> Option<String> {
     } else {
         format!("{}-{}.{}", artifact, version, ext)
     };
-    Some(format!("{}/{}/{}/{}", group_path, artifact, version, filename))
+    Some(format!(
+        "{}/{}/{}/{}",
+        group_path, artifact, version, filename
+    ))
 }
 
 pub fn ensure_version_files(
@@ -128,7 +131,11 @@ pub fn ensure_version_files(
         .downloads
         .as_ref()
         .and_then(|d| d.client.as_ref())
-        .or_else(|| parent.and_then(|p| p.downloads.as_ref()).and_then(|d| d.client.as_ref()));
+        .or_else(|| {
+            parent
+                .and_then(|p| p.downloads.as_ref())
+                .and_then(|d| d.client.as_ref())
+        });
 
     let version_jar = game_dir
         .join("versions")
@@ -164,10 +171,7 @@ pub fn ensure_version_files(
             continue;
         }
         if let Some(dl) = lib.downloads.as_ref().and_then(|d| d.artifact.as_ref()) {
-            let rel = dl
-                .path
-                .clone()
-                .or_else(|| maven_to_path(&lib.name));
+            let rel = dl.path.clone().or_else(|| maven_to_path(&lib.name));
             if let Some(rel) = rel {
                 let dest = libs_dir.join(&rel);
                 if seen_dest.insert(dest.clone()) {
@@ -219,9 +223,10 @@ pub fn ensure_version_files(
                     .and_then(|d| d.classifiers.as_ref())
                     .and_then(|c| c.get(&classifier))
                 {
-                    let rel = dl.path.clone().or_else(|| {
-                        maven_to_path(&format!("{}:{}", lib.name, classifier))
-                    });
+                    let rel = dl
+                        .path
+                        .clone()
+                        .or_else(|| maven_to_path(&format!("{}:{}", lib.name, classifier)));
                     if let Some(rel) = rel {
                         let dest = libs_dir.join(&rel);
                         native_jars.push(dest.clone());

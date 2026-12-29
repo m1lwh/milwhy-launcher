@@ -60,8 +60,8 @@
     var plat = (navigator.platform || "").toLowerCase();
     var target = {
       url: "https://github.com/m1lwh/milwhy-launcher/releases/latest",
-      label: "Скачать последнюю версию",
-      meta: "GitHub Releases · v0.1.2"
+      label: "Скачать 0.1.3",
+      meta: "GitHub Releases · v0.1.3"
     };
 
     if (ua.indexOf("win") !== -1 || plat.indexOf("win") !== -1) {
@@ -113,58 +113,34 @@
     {
       id: "home",
       tab: "Главная",
-      file: "assets/shots/home.png?v=012",
-      tag: "ЭКРАН 01 / 07",
-      title: "Главная и сборки",
-      desc: "Активная сборка с быстрым запуском, общее время в игре, счётчики сборок и ОЗУ, папки сборок и переход к модам и настройкам."
+      file: "assets/shots/home.png",
+      tag: "ЭКРАН 01 / 04",
+      title: "Главный экран и сборки",
+      desc: "Активная сборка с быстрым переходом к настройкам, общее время в игре по всем профилям, счётчики сборок и ОЗУ, компактный сайдбар и быстрый запуск."
     },
     {
       id: "builds",
       tab: "Сборки",
-      file: "assets/shots/builds.png?v=012",
-      tag: "ЭКРАН 02 / 07",
+      file: "assets/shots/builds.png",
+      tag: "ЭКРАН 02 / 04",
       title: "Изолированные сборки",
       desc: "Каждая сборка хранит свои моды, логи, скриншоты и параметры Java. Для ванильных сборок лишние кнопки модов скрыты, а удаление сборки запрашивает подтверждение."
     },
     {
       id: "install",
       tab: "Установить",
-      file: "assets/shots/install.png?v=012",
-      tag: "ЭКРАН 03 / 07",
+      file: "assets/shots/install.png",
+      tag: "ЭКРАН 03 / 04",
       title: "Все версии и загрузчики",
       desc: "Отдельные вкладки Vanilla, Fabric, Forge, NeoForge, Quilt и OptiFine с фильтрами релизов, снапшотов, Beta и Alpha. Показываются совместимые пары без лишних ошибок."
     },
     {
-      id: "friends",
-      tab: "Друзья",
-      file: "assets/shots/friends.png?v=012",
-      tag: "ЭКРАН 04 / 07",
-      title: "Друзья и статусы",
-      desc: "Список друзей в Milwhy Launcher с онлайн-статусами, заявками и возможностью показать друзьям сервер, на котором вы играете."
-    },
-    {
       id: "accounts",
       tab: "Аккаунты",
-      file: "assets/shots/accounts.png?v=012",
-      tag: "ЭКРАН 05 / 07",
-      title: "Аккаунты и кастомизация",
-      desc: "Оффлайн-профили, Ely.by (OAuth2 PKCE S256) и аккаунты Milwhy Launcher с аватаркой, скинами и анимированными плащами. Вход через Microsoft временно недоступен."
-    },
-    {
-      id: "console",
-      tab: "Консоль",
-      file: "assets/shots/console.png?v=012",
-      tag: "ЭКРАН 06 / 07",
-      title: "Консоль и диагностика",
-      desc: "Встроенная консоль с логами запуска Minecraft и сводкой системы: версия ОС, Java, память, диск и сеть помогают быстрее найти причину ошибки."
-    },
-    {
-      id: "settings",
-      tab: "Настройки",
-      file: "assets/shots/settings.png?v=012",
-      tag: "ЭКРАН 07 / 07",
-      title: "Темы и параметры запуска",
-      desc: "Шесть встроенных тем и кастомная палитра, RU/EN, анимация фона, компактный сайдбар, папка Minecraft, изоляция по версиям, Java, память и поведение лаунчера после запуска."
+      file: "assets/shots/accounts.png",
+      tag: "ЭКРАН 04 / 04",
+      title: "Аккаунты и друзья",
+      desc: "Поддержка оффлайн-профилей, Ely.by (OAuth2 PKCE S256), Microsoft и аккаунтов Milwhy Launcher со вкладкой друзей, заявками и автоподключением к публичным серверам."
     }
   ];
 

@@ -52,7 +52,12 @@ impl From<CfMod> for ModrinthProject {
             slug: m.slug,
             title: m.name,
             description: m.summary,
-            author: m.authors.into_iter().next().map(|a| a.name).unwrap_or_default(),
+            author: m
+                .authors
+                .into_iter()
+                .next()
+                .map(|a| a.name)
+                .unwrap_or_default(),
             downloads: m.download_count as u64,
             icon_url: m.logo.and_then(|l| l.thumbnail_url),
         }
@@ -128,7 +133,8 @@ pub fn install_latest_compatible(
         .max_by(|a, b| a.file_date.cmp(&b.file_date))
         .ok_or_else(|| "Нет совместимой версии для выбранной сборки/MC".to_string())?;
     let url = file.download_url.ok_or_else(|| {
-        "Автор запретил скачивать этот мод через лаунчеры. Скачайте его на curseforge.com".to_string()
+        "Автор запретил скачивать этот мод через лаунчеры. Скачайте его на curseforge.com"
+            .to_string()
     })?;
     if !is_curseforge_cdn(&url) {
         return Err(format!("Неизвестный адрес загрузки CurseForge: {}", url));
@@ -152,13 +158,18 @@ mod tests {
             build_filter("mod", Some("fabric"), Some("26.4")),
             "&gameVersion=26.4&modLoaderType=4"
         );
-        assert_eq!(build_filter("shader", Some("fabric"), Some("26.4")), "&gameVersion=26.4");
+        assert_eq!(
+            build_filter("shader", Some("fabric"), Some("26.4")),
+            "&gameVersion=26.4"
+        );
         assert_eq!(build_filter("mod", None, None), "");
     }
 
     #[test]
     fn only_the_official_cdn_is_trusted() {
-        assert!(is_curseforge_cdn("https://edge.forgecdn.net/files/1/2/a.jar"));
+        assert!(is_curseforge_cdn(
+            "https://edge.forgecdn.net/files/1/2/a.jar"
+        ));
         for bad in [
             "http://edge.forgecdn.net/a.jar",
             "https://evil.com/edge.forgecdn.net/a.jar",
@@ -177,7 +188,11 @@ mod tests {
         assert!(sodium.icon_url.is_some());
         let dir = std::env::temp_dir().join(format!("milwhy_cf_{}", std::process::id()));
         let name = install_latest_compatible(
-            &sodium.project_id, "mod", Some("fabric"), Some("26.4"), &dir,
+            &sodium.project_id,
+            "mod",
+            Some("fabric"),
+            Some("26.4"),
+            &dir,
         )
         .unwrap();
         let jar = std::fs::read(dir.join("mods").join(&name)).unwrap();

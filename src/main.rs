@@ -1,7 +1,10 @@
 mod app;
 mod core;
 mod i18n;
+mod mascot;
 mod models;
+mod platform;
+mod snow;
 mod theme;
 mod ui;
 
@@ -44,7 +47,10 @@ fn setup_fonts(ctx: &egui::Context) {
         .entry(FontFamily::Proportional)
         .or_default()
         .push("dejavu_fallback".to_owned());
-    let sb = fonts.families.entry(FontFamily::Name("semibold".into())).or_default();
+    let sb = fonts
+        .families
+        .entry(FontFamily::Name("semibold".into()))
+        .or_default();
     sb.push("noto_semibold".to_owned());
     sb.push("noto_regular".to_owned());
     sb.push("dejavu_fallback".to_owned());
@@ -81,7 +87,10 @@ fn load_window_icon() -> egui::IconData {
 }
 
 fn main() -> eframe::Result<()> {
-    if std::env::args_os().nth(1).is_some_and(|arg| arg == "--version") {
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--version")
+    {
         println!("Milwhy Launcher {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
@@ -89,12 +98,17 @@ fn main() -> eframe::Result<()> {
         return Ok(());
     }
     core::memory::limit_heap_growth();
+    let viewport = egui::ViewportBuilder::default()
+        .with_title("Milwhy Launcher")
+        .with_inner_size(Vec2::new(1120.0, 700.0))
+        .with_icon(Arc::new(load_window_icon()));
+    let viewport = if platform::is_i3() {
+        viewport.with_min_inner_size(Vec2::new(320.0, 240.0))
+    } else {
+        viewport.with_min_inner_size(Vec2::new(920.0, 580.0))
+    };
     let native_options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("Milwhy Launcher")
-            .with_inner_size(Vec2::new(1120.0, 700.0))
-            .with_min_inner_size(Vec2::new(920.0, 580.0))
-            .with_icon(Arc::new(load_window_icon())),
+        viewport,
         ..Default::default()
     };
 

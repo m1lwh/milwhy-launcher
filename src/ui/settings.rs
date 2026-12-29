@@ -3,12 +3,13 @@ use crate::core::java::detect_java_installs;
 use crate::core::storage::open_path_in_os;
 use crate::i18n::Strings;
 use crate::models::config::{
-    CustomTheme, GpuMode, JvmPreset, Language, OnLaunchAction, SeparateDirMode, ThemeKind,
-    MAX_THEME_COLORS,
+    CustomTheme, GpuMode, JvmPreset, Language, MascotCharacter, MascotConfig, MascotSize,
+    MascotSpeed, OnLaunchAction, SeparateDirMode, ThemeKind, MAX_THEME_COLORS,
 };
 use crate::theme::{
-    action_button, blend, bold_font, draw_badge, draw_card_frame, icon_button, sample_gradient,
-    section_header, segmented_pill, styled_input, styled_slider_u32, toggle_row, Palette,
+    action_button, blend, bold_font, draw_badge, draw_card_frame, icon_button, regular_font,
+    sample_gradient, section_header, segmented_pill, styled_input, styled_slider_u32, toggle_row,
+    Palette,
 };
 use crate::ui::icons::Icon;
 use egui::{CornerRadius, Pos2, Rect, Stroke, Vec2};
@@ -29,9 +30,9 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                         let tp = Palette::from_theme(theme);
                         let selected = app.cfg.theme == theme;
                         let label = theme.label(app.cfg.language);
-                        let galley = ui
-                            .painter()
-                            .layout_no_wrap(label.to_owned(), bold_font(12.0), p.text);
+                        let galley =
+                            ui.painter()
+                                .layout_no_wrap(label.to_owned(), bold_font(12.0), p.text);
                         let (rect, resp) = ui.allocate_exact_size(
                             Vec2::new(galley.size().x + 42.0, 34.0),
                             egui::Sense::click(),
@@ -41,8 +42,7 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                         }
                         let fill = if selected { p.accent_deep } else { p.surface };
                         let border = if selected { p.accent } else { p.border_bright };
-                        ui.painter()
-                            .rect_filled(rect, CornerRadius::same(10), fill);
+                        ui.painter().rect_filled(rect, CornerRadius::same(10), fill);
                         ui.painter().rect_stroke(
                             rect,
                             CornerRadius::same(10),
@@ -56,8 +56,11 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                         };
                         let dot_c = egui::Pos2::new(rect.left() + 16.0, rect.center().y);
                         ui.painter().circle_filled(dot_c, 6.5, swatch_col);
-                        ui.painter()
-                            .circle_stroke(dot_c, 6.5, Stroke::new(1.0_f32, p.border_bright));
+                        ui.painter().circle_stroke(
+                            dot_c,
+                            6.5,
+                            Stroke::new(1.0_f32, p.border_bright),
+                        );
                         ui.painter().galley(
                             egui::Pos2::new(
                                 rect.left() + 30.0,
@@ -154,7 +157,9 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                                         egui::Color32::from_rgb(c[0], c[1], c[2])
                                     } else {
                                         egui::Color32::from_rgb(
-                                            ct.accent[0], ct.accent[1], ct.accent[2],
+                                            ct.accent[0],
+                                            ct.accent[1],
+                                            ct.accent[2],
                                         )
                                     };
                                     ui.painter().rect_filled(
@@ -183,9 +188,11 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                                         changed = true;
                                     }
                                     ui.label(
-                                        egui::RichText::new("нажмите на квадрат, чтобы выбрать цвет")
-                                            .size(10.5)
-                                            .color(p.text_dim),
+                                        egui::RichText::new(
+                                            "нажмите на квадрат, чтобы выбрать цвет",
+                                        )
+                                        .size(10.5)
+                                        .color(p.text_dim),
                                     );
                                 });
                                 ui.add_space(4.0);
@@ -258,12 +265,14 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                                             [255, 196, 61],
                                             [167, 255, 120],
                                         ];
-                                        let pick = palette_next[ct.colors.len() % palette_next.len()];
+                                        let pick =
+                                            palette_next[ct.colors.len() % palette_next.len()];
                                         ct.colors.push(pick);
                                         changed = true;
                                     }
                                     ui.add_space(4.0);
-                                    changed |= toggle_row(ui, &mut ct.animate, "Анимация перелива", p);
+                                    changed |=
+                                        toggle_row(ui, &mut ct.animate, "Анимация перелива", p);
                                     ui.horizontal(|ui| {
                                         ui.label(
                                             egui::RichText::new("Скорость перелива:")
@@ -367,6 +376,249 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
 
             ui.add_space(12.0);
 
+            let ru = app.cfg.language == Language::Ru;
+            let season_label = app.mascot.season_label(ru);
+            draw_card_frame(p).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                section_header(ui, Icon::Sparkles, if ru { "Маскот" } else { "Mascot" }, p);
+                ui.add_space(10.0);
+                changed |= toggle_row(
+                    ui,
+                    &mut app.cfg.mascot.enabled,
+                    if ru {
+                        "Показывать маскота"
+                    } else {
+                        "Show mascot"
+                    },
+                    p,
+                );
+                ui.add_space(4.0);
+                let season_manual = app.mascot.is_manual_season();
+                ui.label(
+                    egui::RichText::new(if ru {
+                        format!(
+                            "Текущий сезон: {} ({})",
+                            season_label,
+                            if season_manual {
+                                "вручную, DEV"
+                            } else {
+                                "автоматически"
+                            }
+                        )
+                    } else {
+                        format!(
+                            "Current season: {} ({})",
+                            season_label,
+                            if season_manual {
+                                "manual, DEV"
+                            } else {
+                                "automatic"
+                            }
+                        )
+                    })
+                    .size(11.5)
+                    .color(p.text_muted),
+                );
+                ui.add_space(10.0);
+                ui.label(
+                    egui::RichText::new(if ru { "Персонаж" } else { "Character" })
+                        .size(11.5)
+                        .color(p.text_muted),
+                );
+                ui.add_space(5.0);
+                let gap = 10.0;
+                let card_w = ((ui.available_width() - gap) * 0.5).max(200.0);
+                ui.horizontal(|ui| {
+                    let fox_desc = if ru {
+                        "Основной маскот лаунчера - наша оранжевая лиса."
+                    } else {
+                        "The launcher's main mascot - our orange fox."
+                    };
+                    let fox_status = if ru {
+                        "Статус: доступен"
+                    } else {
+                        "Status: available"
+                    };
+                    let fox_selected = app.cfg.mascot.character == MascotCharacter::MilwyFox;
+                    if mascot_character_card(
+                        ui,
+                        p,
+                        card_w,
+                        fox_selected,
+                        true,
+                        "Milwy Fox",
+                        fox_status,
+                        fox_desc,
+                    )
+                    .clicked()
+                        && !fox_selected
+                    {
+                        app.cfg.mascot.character = MascotCharacter::MilwyFox;
+                        changed = true;
+                    }
+                    ui.add_space(gap);
+                    let amogus_desc = if ru {
+                        "Красный персонаж с сезонными анимациями и тем же поведением."
+                    } else {
+                        "Red crewmate with seasonal animations and the same behavior."
+                    };
+                    let amogus_status = if ru {
+                        "Статус: доступен"
+                    } else {
+                        "Status: available"
+                    };
+                    let amogus_selected = app.cfg.mascot.character == MascotCharacter::Amogus;
+                    if mascot_character_card(
+                        ui,
+                        p,
+                        card_w,
+                        amogus_selected,
+                        true,
+                        "Amogus",
+                        amogus_status,
+                        amogus_desc,
+                    )
+                    .clicked()
+                        && !amogus_selected
+                    {
+                        app.cfg.mascot.character = MascotCharacter::Amogus;
+                        changed = true;
+                    }
+                });
+                ui.add_space(10.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(
+                        egui::RichText::new(if ru { "Размер:" } else { "Size:" })
+                            .size(12.0)
+                            .color(p.text_muted),
+                    );
+                    let sizes = [
+                        (MascotSize::Small, if ru { "Маленький" } else { "Small" }),
+                        (MascotSize::Medium, if ru { "Средний" } else { "Medium" }),
+                        (MascotSize::Large, if ru { "Большой" } else { "Large" }),
+                    ];
+                    for (sz, label) in sizes {
+                        if segmented_pill(ui, label, app.cfg.mascot.size == sz, p).clicked() {
+                            app.cfg.mascot.size = sz;
+                            changed = true;
+                        }
+                    }
+                });
+                ui.add_space(6.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(
+                        egui::RichText::new(if ru { "Скорость:" } else { "Speed:" })
+                            .size(12.0)
+                            .color(p.text_muted),
+                    );
+                    let speeds = [
+                        (MascotSpeed::Slow, if ru { "Медленная" } else { "Slow" }),
+                        (MascotSpeed::Normal, if ru { "Обычная" } else { "Normal" }),
+                        (MascotSpeed::Fast, if ru { "Быстрая" } else { "Fast" }),
+                    ];
+                    for (sp, label) in speeds {
+                        if segmented_pill(ui, label, app.cfg.mascot.speed == sp, p).clicked() {
+                            app.cfg.mascot.speed = sp;
+                            changed = true;
+                        }
+                    }
+                });
+                ui.add_space(8.0);
+                ui.horizontal_wrapped(|ui| {
+                    changed |= toggle_row(
+                        ui,
+                        &mut app.cfg.mascot.autonomous,
+                        if ru {
+                            "Самостоятельные прогулки"
+                        } else {
+                            "Autonomous walks"
+                        },
+                        p,
+                    );
+                    ui.add_space(12.0);
+                    changed |= toggle_row(
+                        ui,
+                        &mut app.cfg.mascot.interactive,
+                        if ru {
+                            "Интерактивность"
+                        } else {
+                            "Interactive"
+                        },
+                        p,
+                    );
+                });
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new(if ru {
+                            "Прозрачность:"
+                        } else {
+                            "Opacity:"
+                        })
+                        .size(12.0)
+                        .color(p.text_muted),
+                    );
+                    let mut pct = (app.cfg.mascot.effective_opacity() * 100.0).round() as u32;
+                    if styled_slider_u32(ui, &mut pct, 20..=100, 5, 200.0, p) {
+                        app.cfg.mascot.opacity = pct as f32 / 100.0;
+                        changed = true;
+                    }
+                    ui.label(
+                        egui::RichText::new(format!("{}%", pct))
+                            .size(12.0)
+                            .color(p.text),
+                    );
+                });
+                ui.add_space(8.0);
+                ui.horizontal_wrapped(|ui| {
+                    if action_button(
+                        ui,
+                        Some(Icon::Refresh),
+                        if ru {
+                            "Сбросить позицию"
+                        } else {
+                            "Reset position"
+                        },
+                        Vec2::new(166.0, 30.0),
+                        p.card,
+                        p.card_hover,
+                        p.text,
+                        Some(p.border_bright),
+                        true,
+                    )
+                    .clicked()
+                    {
+                        app.cfg.mascot.pos_x = None;
+                        app.cfg.mascot.pos_y = None;
+                        app.mascot.reset_position();
+                        changed = true;
+                    }
+                    if action_button(
+                        ui,
+                        Some(Icon::Close),
+                        if ru {
+                            "Настройки по умолчанию"
+                        } else {
+                            "Reset to defaults"
+                        },
+                        Vec2::new(196.0, 30.0),
+                        p.card,
+                        p.card_hover,
+                        p.text_muted,
+                        Some(p.border),
+                        true,
+                    )
+                    .clicked()
+                    {
+                        app.cfg.mascot = MascotConfig::default();
+                        app.mascot.reset_position();
+                        changed = true;
+                    }
+                });
+            });
+
+            ui.add_space(12.0);
+
             draw_card_frame(p).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 section_header(ui, Icon::Folder, s.settings_game, p);
@@ -418,7 +670,11 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
 
                 ui.add_space(10.0);
                 ui.horizontal_wrapped(|ui| {
-                    ui.label(egui::RichText::new("Изоляция:").size(12.0).color(p.text_muted));
+                    ui.label(
+                        egui::RichText::new("Изоляция:")
+                            .size(12.0)
+                            .color(p.text_muted),
+                    );
                     if segmented_pill(
                         ui,
                         "По версиям",
@@ -472,13 +728,8 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                             .size(12.0)
                             .color(p.text_muted),
                     );
-                    if segmented_pill(
-                        ui,
-                        "Оставить",
-                        app.cfg.on_launch == OnLaunchAction::Keep,
-                        p,
-                    )
-                    .clicked()
+                    if segmented_pill(ui, "Оставить", app.cfg.on_launch == OnLaunchAction::Keep, p)
+                        .clicked()
                     {
                         app.cfg.on_launch = OnLaunchAction::Keep;
                         changed = true;
@@ -494,13 +745,8 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                         app.cfg.on_launch = OnLaunchAction::Minimize;
                         changed = true;
                     }
-                    if segmented_pill(
-                        ui,
-                        "Закрыть",
-                        app.cfg.on_launch == OnLaunchAction::Exit,
-                        p,
-                    )
-                    .clicked()
+                    if segmented_pill(ui, "Закрыть", app.cfg.on_launch == OnLaunchAction::Exit, p)
+                        .clicked()
                     {
                         app.cfg.on_launch = OnLaunchAction::Exit;
                         changed = true;
@@ -766,7 +1012,11 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                     draw_badge(
                         ui,
                         if app.gamemode_ok { "OK" } else { "NO" },
-                        if app.gamemode_ok { p.success } else { p.warning },
+                        if app.gamemode_ok {
+                            p.success
+                        } else {
+                            p.warning
+                        },
                         p.surface,
                     );
                     ui.add_space(14.0);
@@ -811,12 +1061,7 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                 ui.set_width(ui.available_width());
                 section_header(ui, Icon::Discord, "Discord Rich Presence", p);
                 ui.add_space(10.0);
-                changed |= toggle_row(
-                    ui,
-                    &mut app.cfg.discord_rpc_enabled,
-                    "Discord RPC",
-                    p,
-                );
+                changed |= toggle_row(ui, &mut app.cfg.discord_rpc_enabled, "Discord RPC", p);
             });
 
             ui.add_space(12.0);
@@ -827,10 +1072,8 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                 ui.add_space(10.0);
                 ui.horizontal_wrapped(|ui| {
                     changed |= toggle_row(ui, &mut app.cfg.filters.release, s.filter_releases, p);
-                    changed |=
-                        toggle_row(ui, &mut app.cfg.filters.snapshot, s.filter_snapshots, p);
-                    changed |=
-                        toggle_row(ui, &mut app.cfg.filters.modified, s.filter_modified, p);
+                    changed |= toggle_row(ui, &mut app.cfg.filters.snapshot, s.filter_snapshots, p);
+                    changed |= toggle_row(ui, &mut app.cfg.filters.modified, s.filter_modified, p);
                     changed |= toggle_row(ui, &mut app.cfg.filters.old_beta, s.filter_beta, p);
                     changed |= toggle_row(ui, &mut app.cfg.filters.old_alpha, s.filter_alpha, p);
                 });
@@ -840,4 +1083,116 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
     if changed {
         app.save_cfg();
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn mascot_character_card(
+    ui: &mut egui::Ui,
+    p: &Palette,
+    width: f32,
+    selected: bool,
+    available: bool,
+    title: &str,
+    status: &str,
+    description: &str,
+) -> egui::Response {
+    let sense = if available {
+        egui::Sense::click()
+    } else {
+        egui::Sense::hover()
+    };
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 82.0), sense);
+    if available && resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    let fill = if selected {
+        blend(p.card_hover, p.accent, 0.10)
+    } else if available {
+        p.surface
+    } else {
+        p.card
+    };
+    let border = if selected {
+        p.accent
+    } else if available {
+        p.border_bright
+    } else {
+        p.border
+    };
+    let painter = ui.painter();
+    painter.rect_filled(rect, CornerRadius::same(p.radius.min(14)), fill);
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same(p.radius.min(14)),
+        Stroke::new(if selected { 1.5_f32 } else { 1.0_f32 }, border),
+        egui::StrokeKind::Inside,
+    );
+
+    let dot_c = Pos2::new(rect.left() + 18.0, rect.top() + 19.0);
+    painter.circle_stroke(
+        dot_c,
+        6.0,
+        Stroke::new(
+            1.4_f32,
+            if selected {
+                p.accent
+            } else if available {
+                p.border_bright
+            } else {
+                p.border
+            },
+        ),
+    );
+    if selected {
+        painter.circle_filled(dot_c, 3.2, p.accent);
+    }
+
+    let title_col = if available { p.text } else { p.text_muted };
+    painter.text(
+        Pos2::new(rect.left() + 32.0, rect.top() + 19.0),
+        egui::Align2::LEFT_CENTER,
+        title,
+        bold_font(13.5),
+        title_col,
+    );
+
+    // Status badge, right aligned on the title line.
+    let (status_fg, status_bg) = if available {
+        (p.accent_text, p.accent)
+    } else {
+        (p.text_muted, p.card_hover)
+    };
+    let badge_galley = painter.layout_no_wrap(status.to_owned(), bold_font(10.0), status_fg);
+    let badge_size = badge_galley.size();
+    let badge_rect = Rect::from_min_size(
+        Pos2::new(
+            (rect.right() - 10.0 - badge_size.x - 16.0).max(rect.left() + 32.0 + 70.0),
+            rect.top() + 8.0,
+        ),
+        Vec2::new(badge_size.x + 16.0, 22.0),
+    );
+    painter.rect_filled(badge_rect, CornerRadius::same(99), status_bg);
+    painter.galley(
+        Pos2::new(
+            badge_rect.left() + 8.0,
+            badge_rect.center().y - badge_size.y * 0.5,
+        ),
+        badge_galley,
+        status_fg,
+    );
+
+    let desc_col = if available { p.text_muted } else { p.text_dim };
+    let desc_galley = painter.layout(
+        description.to_owned(),
+        regular_font(11.5),
+        desc_col,
+        rect.width() - 24.0,
+    );
+    painter.galley(
+        Pos2::new(rect.left() + 12.0, rect.top() + 38.0),
+        desc_galley,
+        desc_col,
+    );
+
+    resp
 }
