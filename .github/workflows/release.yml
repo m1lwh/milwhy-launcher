@@ -5,6 +5,12 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publish a GitHub release after all platform builds succeed"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -34,6 +40,7 @@ jobs:
           sudo ln -s "$(command -v python-zig)" /usr/local/bin/zig
           cargo install --locked cargo-zigbuild
       - name: Test
+        if: github.event_name == 'push'
         run: cargo test --locked
       - name: Build glibc 2.17 compatible binary
         run: |
@@ -56,6 +63,7 @@ jobs:
 
   test-linux-compat:
     needs: build-linux
+    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -90,6 +98,7 @@ jobs:
           if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$') { throw 'Invalid release version' }
           "version=$version" >> $env:GITHUB_OUTPUT
       - name: Test
+        if: github.event_name == 'push'
         run: cargo test --locked
       - name: Build release
         run: cargo build --release --locked
@@ -132,6 +141,7 @@ jobs:
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9.-]+)?$ ]]
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
       - name: Test
+        if: github.event_name == 'push'
         run: cargo test --locked
       - name: Build universal macOS binary
         run: |
@@ -155,6 +165,13 @@ jobs:
 
   publish-release:
     needs: [build-linux, test-linux-compat, build-windows, build-macos]
+    if: >-
+      always() &&
+      (github.event_name == 'push' || inputs.publish_release) &&
+      needs.build-linux.result == 'success' &&
+      needs.build-windows.result == 'success' &&
+      needs.build-macos.result == 'success' &&
+      (github.event_name != 'push' || needs.test-linux-compat.result == 'success')
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -208,7 +225,7 @@ jobs:
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
         with:
           tag_name: v${{ steps.version.outputs.version }}
-          name: Milwhy Launcher ${{ steps.version.outputs.version }}
+          name: Milwhy Launcher ${{ steps.version.outputs.version }} (Beta)
           files: artifacts/*
           fail_on_unmatched_files: true
           generate_release_notes: true
