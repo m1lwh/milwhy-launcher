@@ -7,6 +7,7 @@
   var accessToken = null;
   var refreshInFlight = null;
   var refreshUnavailable = false;
+  var refreshFailureStatus = 0;
   var authMode = "login";
   var currentUser = null;
   var skinViewer = null;
@@ -110,12 +111,16 @@
   function tryRefresh() {
     if (refreshInFlight) return refreshInFlight;
     refreshUnavailable = false;
+    refreshFailureStatus = 0;
     refreshInFlight = (async function () {
       try {
         var res = await window.MilwhySession.request(API, "refresh");
         if (!res.ok) {
           if (res.status === 401) clearSession();
-          else refreshUnavailable = true;
+          else {
+            refreshUnavailable = true;
+            refreshFailureStatus = res.status;
+          }
           return false;
         }
         var data = await res.json().catch(function () { return {}; });
@@ -799,7 +804,15 @@
     } else {
       showAuth();
       if (refreshUnavailable && noticeEl) {
-        notify("Не удалось проверить сессию. Попробуйте ещё раз.", true);
+        var message = "Не удалось связаться с сервером. Попробуйте ещё раз.";
+        if (refreshFailureStatus === 429) {
+          message = "Слишком много запросов. Повторите через 5 минут.";
+        } else if (refreshFailureStatus === 403) {
+          message = "Сервер отклонил проверку сессии (403). Обновите страницу позже.";
+        } else if (refreshFailureStatus) {
+          message = "Сервер не смог проверить сессию (" + refreshFailureStatus + "). Попробуйте позже.";
+        }
+        notify(message, true);
         var retry = document.createElement("button");
         retry.type = "button";
         retry.className = "btn btn-sm";
