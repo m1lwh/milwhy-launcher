@@ -17,11 +17,11 @@ window.MILWHY_DATA = {
       elySkin: true
     },
     {
-      id: "ms-1",
-      name: "AlexCraft",
-      type: "ms",
-      typeLabel: "Microsoft OAuth2",
-      elySkin: false
+      id: "mil-1",
+      name: "CraftMaster",
+      type: "milwhy",
+      typeLabel: "Milwhy Launcher",
+      elySkin: true
     },
     {
       id: "off-1",
@@ -250,13 +250,14 @@ window.MILWHY_DATA = {
   architecture: [
     {
       num: "01",
-      name: "Авторизация Ely.by и Microsoft",
-      file: "src/core/ely.rs · src/core/microsoft.rs",
-      desc: "Вход через браузер по протоколу OAuth2 с PKCE S256 на локальный callback http://127.0.0.1:24815/callback. Публичный клиент milwhy-launcher не требует Client Secret. Для Microsoft реализован Device Code Flow. Офлайн-аккаунты поддерживают загрузку собственной аватарки и опциональные скины Ely.by.",
+      name: "Авторизация Ely.by и Milwhy",
+      file: "src/core/ely.rs · src/core/milwhy_api.rs",
+      desc: "Вход в Ely.by выполняется через браузер по протоколу OAuth2 с PKCE S256 и локальным callback http://127.0.0.1:24815/callback. Аккаунты Milwhy Launcher входят по логину и паролю через API проекта, пароль хешируется Argon2id. Офлайн-профили поддерживают загрузку собственной аватарки. Вход через Microsoft временно недоступен.",
       specs: [
         "Протокол Ely.by: OAuth2 + PKCE S256",
         "Скины: authlib-injector + skinsystem.ely.by",
-        "Microsoft: Device Code Flow",
+        "Milwhy: JWT + ротация refresh-токенов",
+        "Microsoft: временно недоступен",
         "Хранилище: ~/.config/milwhy-launcher/accounts.json"
       ]
     },
@@ -315,18 +316,35 @@ window.MILWHY_DATA = {
       desc: "Нативный графический конвейер на eframe 0.31 и OpenGL (glow) без Chromium, Electron и WebView. Векторные иконки рисуются примитивами painter, шрифты Noto Sans встроены в бинарник через include_bytes!. В релизном профиле включены opt-level = 3, thin LTO, strip и panic = abort.",
       specs: [
         "Размер бинарника: 12 MB (x86_64 Linux)",
-        "Память VmRSS: ~89 MB с драйвером OpenGL/X11",
+        "Память VmRSS: ~82 MB с драйвером OpenGL/X11",
         "Потоки в простое: 4",
         "Темы: 6, по умолчанию OLED Чёрная"
+      ]
+    },
+    {
+      num: "07",
+      name: "Аккаунты Milwhy, друзья и GIF-плащи",
+      file: "src/core/milwhy_api.rs · src/ui/friends.rs · src/ui/accounts.rs",
+      desc: "Профили Milwhy Launcher с аватарками, обложками, скинами и плащами, список друзей с онлайн-статусами, заявками и показом сервера. Анимированные GIF-плащи передаются сервером как набор кадров и воспроизводятся прямо в игре без сброса скина, с PNG-фолбэком. Вход через Microsoft временно недоступен.",
+      specs: [
+        "Аккаунт: аватарка, обложка, статус и видимость профиля",
+        "Друзья: заявки, статусы и сервер в игре",
+        "GIF-плащи: кадры milwhyCapeFrames + PNG-фолбэк",
+        "Скины и плащи: сервер Milwhy + authlib-injector"
       ]
     }
   ],
 
   changelog: [
     {
+      ver: "0.1.2",
+      date: "2026-12-29",
+      text: "Анимированные GIF-плащи со стабильной сменой кадров и PNG-фолбэком, аватарка Milwhy без рамки в карточке аккаунта, обновлённые аватарки и обложки профилей, друзья и статусы, 6 тем и кастомная палитра, папки сборок, модерация профилей и безопасность аккаунта. На сайте обновлены 7 скриншотов всех вкладок. Вход через Microsoft временно недоступен."
+    },
+    {
       ver: "0.1.0-r5",
       date: "2026-12-26",
-      text: "Добавлены аккаунты Milwhy Launcher со вкладкой друзей, скин Steve по умолчанию, админ-панель пользователей и опциональное отключение мини-рекламы в лаунчере за 100 ₽ (YooKassa). На сайте добавлена галерея реальных скриншотов."
+      text: "Добавлены аккаунты Milwhy Launcher со вкладкой друзей, скин Steve по умолчанию, админ-панель пользователей и галерея реальных скриншотов на сайте."
     },
     {
       ver: "0.1.0-r4",
