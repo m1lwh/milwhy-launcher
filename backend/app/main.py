@@ -309,7 +309,7 @@ def _cookie_origin_ok(request: Request) -> bool:
     """Reject cross-site browser requests that rely only on the refresh cookie."""
     origin = (request.headers.get("origin") or "").strip().rstrip("/")
     if not origin:
-        return True
+        return request.headers.get("sec-fetch-site", "").lower() != "cross-site"
     return origin in settings.cors_origins
 
 
@@ -397,16 +397,20 @@ def refresh_token(
     response: Response,
     body: RefreshBody | None = None,
 ) -> dict[str, Any]:
-    ip = _client_ip(request)
-    if not rate_limiter.allow(f"refresh:ip:{ip}", 30, 300):
-        raise HTTPException(status_code=429, detail="Слишком много запросов обновления токена")
-
     body_token = body.refresh_token if body else None
     raw = body_token or request.cookies.get(REFRESH_COOKIE)
     if not raw:
         raise HTTPException(status_code=401, detail="Отсутствует refresh_token")
     if not body_token and not _cookie_origin_ok(request):
         raise HTTPException(status_code=403, detail="Запрос с недопустимого источника")
+
+    ip = _client_ip(request)
+    if not rate_limiter.allow(f"refresh:ip:{ip}", 30, 300):
+        raise HTTPException(
+            status_code=429,
+            detail="Слишком много запросов обновления токена",
+            headers={"Retry-After": "300"},
+        )
 
     now = int(time.time())
     th = hash_refresh_token(raw)
