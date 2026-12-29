@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Unbounded:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/main.css">
+  <link rel="stylesheet" href="css/main.css?v=012">
 </head>
 <body>
   <div class="scroll-rail" aria-hidden="true">
@@ -25,7 +25,7 @@
 
       <nav class="nav" id="site-nav" aria-label="Навигация">
         <a href="#screenshots">Скриншоты</a>
-        <a href="#download">Бета-тест</a>
+        <a href="#download">Скачать</a>
         <a href="#advisor">Подбор Java</a>
         <a href="#benchmarks">Замеры</a>
         <a href="#architecture">Устройство</a>
@@ -49,7 +49,7 @@
         <div>
           <div class="eyebrow">
             <span class="eyebrow-sq" aria-hidden="true"></span>
-            <span>Beta 0.1.2 · Linux x86_64</span>
+            <span>Самая последняя версия 0.1.2 · Linux x86_64</span>
           </div>
           <h1 class="display hero-title">
             Minecraft<br>
@@ -57,7 +57,7 @@
             <span>чистом Rust</span>
           </h1>
           <p class="hero-lead">
-            Нативный интерфейс на OpenGL, шесть загрузчиков версий, встроенный каталог Modrinth и аккаунты Ely.by, Microsoft и Milwhy.
+            Нативный интерфейс на OpenGL, шесть загрузчиков версий, встроенный каталог Modrinth, аккаунты Ely.by и Milwhy, друзья, скины и анимированные GIF-плащи.
           </p>
           <div class="hero-cta-row">
             <a href="https://github.com/m1lwh/milwhy-launcher/releases/latest" class="btn btn-primary" data-auto-download>Скачать</a>
@@ -85,8 +85,8 @@
             <span>Главная</span>
             <span class="mono">0.1.2 · OLED</span>
           </div>
-          <button type="button" class="shot-frame-btn" data-lightbox-src="assets/shots/home.png" data-lightbox-title="Главный экран Milwhy Launcher">
-            <img src="assets/shots/home.png" alt="Главный экран Milwhy Launcher" width="1276" height="756">
+          <button type="button" class="shot-frame-btn" data-lightbox-src="assets/shots/home.png?v=012" data-lightbox-title="Главный экран Milwhy Launcher">
+            <img src="assets/shots/home.png?v=012" alt="Главный экран Milwhy Launcher" width="1276" height="756">
           </button>
         </div>
       </div>
@@ -103,7 +103,7 @@
             <h2 class="display section-title">Скриншоты</h2>
           </div>
           <p class="section-desc">
-            Нажмите на снимок, чтобы открыть его в полном размере.
+            Скриншоты последней версии 0.1.2: нажмите на снимок, чтобы открыть его в полном размере.
           </p>
         </div>
 
@@ -112,12 +112,12 @@
         <div class="gallery-stage">
           <div class="gallery-main">
             <button type="button" class="shot-frame-btn" id="gallery-main-btn" aria-label="Увеличить скриншот">
-              <img id="gallery-main-img" src="assets/shots/home.png" alt="Главный экран Milwhy Launcher">
+              <img id="gallery-main-img" src="assets/shots/home.png?v=012" alt="Главный экран Milwhy Launcher">
             </button>
           </div>
           <aside class="gallery-caption">
             <div>
-              <div class="mono" style="font-size:0.72rem;color:var(--accent);" id="gallery-tag">01 / 04</div>
+              <div class="mono" style="font-size:0.72rem;color:var(--accent);" id="gallery-tag">01 / 07</div>
               <h3 id="gallery-title">Главная</h3>
               <p id="gallery-desc"></p>
             </div>
@@ -136,10 +136,10 @@
       <div class="container">
         <div class="beta-card">
           <div class="beta-card-left">
-            <div class="beta-pill">БЕТА-ТЕСТ</div>
+            <div class="beta-pill">Самая последняя версия</div>
             <h2 class="display beta-title">Milwhy Launcher 0.1.2</h2>
             <p class="beta-desc">
-              Первая версия лаунчера для Windows, Debian/Ubuntu, Linux и macOS.
+              Самая последняя версия лаунчера для Windows, Debian/Ubuntu, Linux и macOS: друзья, скины, анимированные GIF-плащи и шесть загрузчиков. Вход через Microsoft временно недоступен.
             </p>
             <div style="margin-top:16px;display:flex;flex-wrap:wrap;gap:8px;">
               <a href="https://github.com/m1lwh/milwhy-launcher/releases/latest/download/MilwhyLauncher-Setup-x64.exe" class="btn btn-sm">Windows (.exe)</a>
@@ -149,7 +149,7 @@
             </div>
           </div>
           <div class="beta-card-right">
-            <a href="https://github.com/m1lwh/milwhy-launcher/releases/latest" class="btn btn-primary beta-btn" id="auto-download-btn" data-auto-download>Скачать 0.1.2</a>
+            <a href="https://github.com/m1lwh/milwhy-launcher/releases/latest" class="btn btn-primary beta-btn" id="auto-download-btn" data-auto-download>Скачать последнюю версию</a>
             <div class="beta-meta mono" id="auto-download-meta">GitHub Releases · v0.1.2</div>
           </div>
         </div>
@@ -349,7 +349,7 @@
           <h3 class="footer-head">Навигация</h3>
           <div class="footer-links">
             <a href="#screenshots">Скриншоты</a>
-            <a href="#download">Бета-тест</a>
+            <a href="#download">Скачать</a>
             <a href="#advisor">Подбор Java</a>
             <a href="#benchmarks">Замеры</a>
           </div>
@@ -366,14 +366,14 @@
       </div>
 
       <div class="footer-bottom">
-        <span>Milwhy Launcher · 2026</span>
+        <span>Milwhy Launcher · 0.1.2 · 2026</span>
         <span>m1lwh</span>
       </div>
     </div>
   </footer>
 
-  <script src="js/config.js?v=0.1.2"></script>
-  <script src="js/data.js"></script>
-  <script src="js/main.js"></script>
+  <script src="js/config.js?v=012"></script>
+  <script src="js/data.js?v=012"></script>
+  <script src="js/main.js?v=012"></script>
 </body>
 </html>
