@@ -55,6 +55,19 @@ def main() -> None:
         r = client.get("/health")
         assert r.status_code == 200 and r.json()["db"] == "connected", r.text
 
+        java_headers = {
+            "Accept": "text/html, image/gif, image/jpeg, *; q=.2, */*; q=.2",
+            "User-Agent": "Java/17.0.11",
+        }
+        r = client.get("/", headers=java_headers)
+        assert r.status_code == 200 and r.json()["meta"]["serverName"] == "Milwhy", r.text
+        browser_headers = {
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36",
+        }
+        r = client.get("/", headers=browser_headers)
+        assert r.status_code == 200 and "text/html" in r.headers.get("content-type", ""), r.text
+
         r = client.post("/auth/register", json={"username": "Alice", "password": "short"})
         assert r.status_code == 400, r.text
 
