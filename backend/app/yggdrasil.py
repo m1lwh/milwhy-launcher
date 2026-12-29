@@ -20,7 +20,7 @@ from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from .config import settings
 from .db import db
 from .security import decode_access_token
-from .skins import animated_cape_frame_by_digest, current_animated_cape_frame
+from .skins import animated_cape_frame_by_digest, animated_cape_frames
 from .storage import storage
 
 _KEY_NAME = "yggdrasil_private_key_pem"
@@ -142,12 +142,22 @@ def signed_profile(row: dict[str, Any]) -> dict[str, Any]:
             entry["metadata"] = {"model": "slim"}
         textures["SKIN"] = entry
     animated_cape = row.get("cape_gif")
-    frame_delay = None
     cape_data = None
+    animation_frames: list[dict[str, Any]] = []
     if animated_cape:
-        current = current_animated_cape_frame(bytes(animated_cape))
-        if current:
-            cape_data, frame_delay = current
+        frames, durations = animated_cape_frames(bytes(animated_cape))
+        if frames:
+            # The signed texture always points to the first frame so that the
+            # texture property (and therefore the client skin cache key) stays
+            # stable. Animated clients download every frame once and play the
+            # animation locally instead of reloading the whole player skin.
+            cape_data = frames[0]
+            for frame, duration in zip(frames, durations):
+                frame_digest = hashlib.sha1(frame).hexdigest()
+                animation_frames.append({
+                    "url": f"{settings.public_base_url}/textures/{uuid}/cape/{frame_digest}",
+                    "durationMs": int(duration),
+                })
     cape = _texture_info(row, "cape", cape_data)
     if cape is not None:
         textures["CAPE"] = {"url": cape["url"]}
@@ -177,9 +187,10 @@ def signed_profile(row: dict[str, Any]) -> dict[str, Any]:
             {"name": "textures", "value": value, "signature": signature}
         ],
     }
-    if frame_delay is not None:
+    if len(animation_frames) >= 2:
         result["milwhyAnimatedCape"] = True
-        result["milwhyCapeFrameDelayMs"] = frame_delay
+        result["milwhyCapeFrameDelayMs"] = animation_frames[0]["durationMs"]
+        result["milwhyCapeFrames"] = animation_frames
     return result
 
 
@@ -261,13 +272,7 @@ def texture_response(uuid: str, kind: str, digest: str) -> bytes | None:
         frame = animated_cape_frame_by_digest(bytes(row["cape_gif"]), digest)
         if frame is not None:
             return frame
-    info = None
-    if kind == "cape" and row.get("cape_gif"):
-        current = current_animated_cape_frame(bytes(row["cape_gif"]))
-        if current:
-            info = _texture_info(row, kind, current[0])
-    if info is None:
-        info = _texture_info(row, kind)
+    info = _texture_info(row, kind)
     if info is None or info["digest"] != digest:
         return None
     return info["data"]
