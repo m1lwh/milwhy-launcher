@@ -1147,7 +1147,12 @@ async def ws_presence(websocket: WebSocket, token: str = ""):
 
 @app.get("/")
 def yggdrasil_root(request: Request) -> Any:
-    if "text/html" in request.headers.get("accept", ""):
+    accept = request.headers.get("accept", "").lower()
+    user_agent = request.headers.get("user-agent", "").lower()
+    # Browsers ask for text/html and identify as Mozilla. authlib-injector
+    # fetches the Yggdrasil metadata here with Java's default Accept header,
+    # which also contains text/html, so the Accept check alone is not enough.
+    if "text/html" in accept and "mozilla/" in user_agent:
         return FileResponse(Path(__file__).resolve().parents[2] / "website" / "index.html")
     return yggdrasil.metadata()
 

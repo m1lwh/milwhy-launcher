@@ -1131,7 +1131,7 @@ fn build_model_faces(slim: bool, walk_phase: f32, has_cape: bool) -> Vec<WorldFa
 
     let arm_amp = 0.5;
     let leg_amp = 0.5;
-    let arm_x_outer = if slim { 7.0 } else { 8.0 };
+    let arm_x_outer = if slim { 3.0 } else { 4.0 };
     // Right arm (-x)
     for (inflate, ox, oy, bias) in [(0.0, 40.0, 16.0, 0.0), (0.25, 40.0, 32.0, 0.55)] {
         push_box(
