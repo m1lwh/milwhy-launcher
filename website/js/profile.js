@@ -1,4 +1,5 @@
 (function () {
+  if (window.MILWHY_REDIRECTING) return;
   var API = (window.MILWHY_API_CONFIG && window.MILWHY_API_CONFIG.baseUrl) || "http://127.0.0.1:8000";
 
   var accessToken = null;
@@ -77,12 +78,7 @@
     if (refreshInFlight) return refreshInFlight;
     refreshInFlight = (async function () {
       try {
-        var res = await fetch(API + "/auth/refresh", {
-          method: "POST",
-          credentials: "include",
-          headers: { "Content-Type": "application/json" },
-          body: "{}"
-        });
+        var res = await window.MilwhySession.request(API, "refresh");
         if (!res.ok) {
           accessToken = null;
           me = null;

@@ -1,26 +1,91 @@
 (function () {
   var apiOrigin = "https://milwhy-launcher-api.onrender.com";
-  var isLocal = location.hostname === "127.0.0.1" || location.hostname === "localhost";
   if (location.hostname === "m1lwh.github.io") {
     var path = location.pathname.replace(/^\/milwhy-launcher(?=\/|$)/, "") || "/";
-    var target = apiOrigin + path + location.search + location.hash;
     window.MILWHY_API_CONFIG = { baseUrl: apiOrigin };
-    fetch(target, {
-      headers: { Accept: "text/html" },
-      credentials: "omit",
-      cache: "no-store"
-    })
-      .then(function (response) {
-        if (response.ok && (response.headers.get("content-type") || "").includes("text/html")) {
-          location.replace(target);
-        }
-      })
-      .catch(function () {});
+    window.MILWHY_REDIRECTING = true;
+    location.replace(apiOrigin + path + location.search + location.hash);
     return;
   }
+
+  var isLocal = location.hostname === "127.0.0.1" || location.hostname === "localhost";
+  var localApi = null;
+  if (isLocal) {
+    try { localApi = localStorage.getItem("milwhy_api_url"); } catch (e) {}
+  }
   window.MILWHY_API_CONFIG = {
-    baseUrl: isLocal
-      ? localStorage.getItem("milwhy_api_url") || "http://127.0.0.1:8000"
-      : location.origin
+    baseUrl: isLocal ? localApi || "http://127.0.0.1:8000" : location.origin
   };
+
+  var workerReady;
+  function getWorker(api) {
+    if (!window.isSecureContext || !("serviceWorker" in navigator) ||
+        new URL(api, location.href).origin !== location.origin) return Promise.resolve(null);
+    if (!workerReady) {
+      var root = new URL("./", location.href);
+      workerReady = navigator.serviceWorker.register(new URL("auth-worker.js?v=1", root).href, {
+        scope: root.href
+      }).then(function (registration) {
+        if (registration.active) return registration.active;
+        var installing = registration.installing || registration.waiting;
+        if (!installing) return null;
+        return new Promise(function (resolve) {
+          function check() {
+            if (installing.state === "activated") {
+              installing.removeEventListener("statechange", check);
+              resolve(registration.active || installing);
+            } else if (installing.state === "redundant") {
+              installing.removeEventListener("statechange", check);
+              resolve(null);
+            }
+          }
+          installing.addEventListener("statechange", check);
+          check();
+        });
+      }).catch(function () { return null; });
+    }
+    return workerReady;
+  }
+
+  function result(status, data) {
+    return {
+      status: status,
+      ok: status >= 200 && status < 300,
+      json: function () { return Promise.resolve(data); }
+    };
+  }
+
+  async function request(api, operation, body, accessToken) {
+    if (["refresh", "login", "register", "logout", "change-password"].indexOf(operation) < 0) {
+      throw new Error("Unknown session operation");
+    }
+    var worker = await getWorker(api);
+    if (worker) {
+      return new Promise(function (resolve, reject) {
+        var channel = new MessageChannel();
+        channel.port1.onmessage = function (event) {
+          channel.port1.close();
+          if (event.data.error) reject(new Error("Session request failed"));
+          else resolve(result(event.data.status, event.data.data));
+        };
+        channel.port1.onmessageerror = function () {
+          channel.port1.close();
+          reject(new Error("Session response failed"));
+        };
+        worker.postMessage({ operation: operation, body: body, accessToken: accessToken }, [channel.port2]);
+      });
+    }
+    async function send() {
+      var headers = { "Content-Type": "application/json" };
+      if (operation === "change-password" && accessToken) headers.Authorization = "Bearer " + accessToken;
+      var response = await fetch(api + "/auth/" + operation, {
+        method: "POST", credentials: "include", cache: "no-store", keepalive: true,
+        headers: headers, body: JSON.stringify(body || {})
+      });
+      return result(response.status, await response.json().catch(function () { return {}; }));
+    }
+    return navigator.locks && navigator.locks.request
+      ? navigator.locks.request("milwhy-auth-session", send) : send();
+  }
+  window.MilwhySession = { request: request };
 })();
