@@ -1,6 +1,7 @@
 import os
 import secrets
 from pathlib import Path
+from urllib.parse import urlsplit
 
 
 def _env_bool(name: str, default: bool) -> bool:
@@ -26,16 +27,29 @@ class Settings:
             "DATABASE_URL", "sqlite:///./data/milwhy.db"
         ).strip()
 
+        self.public_base_url: str = os.getenv(
+            "PUBLIC_BASE_URL", "http://127.0.0.1:8000"
+        ).strip().rstrip("/")
+        public_url = urlsplit(self.public_base_url)
+        self.public_origin = (
+            f"{public_url.scheme}://{public_url.netloc}"
+            if public_url.scheme in ("http", "https")
+            and public_url.hostname
+            and not public_url.username
+            and not public_url.password
+            else ""
+        )
+
         raw_origins = os.getenv(
             "CORS_ORIGINS", "https://m1lwh.github.io,http://127.0.0.1:4173"
         )
         self.cors_origins: list[str] = [
             o.strip().rstrip("/") for o in raw_origins.split(",") if o.strip() and o.strip() != "*"
         ]
+        if os.getenv("PUBLIC_BASE_URL") and self.public_origin and self.public_origin not in self.cors_origins:
+            self.cors_origins.append(self.public_origin)
 
-        self.public_base_url: str = os.getenv(
-            "PUBLIC_BASE_URL", "http://127.0.0.1:8000"
-        ).strip().rstrip("/")
+
         self.cookie_secure: bool = _env_bool("COOKIE_SECURE", True)
         self.cookie_samesite: str = os.getenv("COOKIE_SAMESITE", "lax").strip().lower()
         if self.cookie_samesite not in ("lax", "strict", "none"):
