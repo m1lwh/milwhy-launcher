@@ -22,6 +22,8 @@ pub struct ApiUser {
     #[serde(default)]
     pub cape_url: Option<String>,
     #[serde(default)]
+    pub cape_animation_url: Option<String>,
+    #[serde(default)]
     pub is_admin: bool,
 }
 
@@ -335,13 +337,21 @@ pub fn delete_friend(api_url: &str, friend_id: i64) -> Result<(), String> {
     Ok(())
 }
 
-pub fn fetch_profile_image(api_url: &str, image_url: &str) -> Result<Vec<u8>, String> {
+fn image_path(api_url: &str, image_url: &str) -> Result<String, String> {
     let base = clean_base(api_url);
     let path = image_url
         .strip_prefix(&base)
-        .filter(|path| path.starts_with("/users/"))
-        .ok_or_else(|| "Недопустимый адрес аватара".to_string())?;
-    let url = format!("{}{}", base, path);
+        .filter(|path| {
+            path.starts_with("/users/")
+                || path.starts_with("/skins/")
+                || path.starts_with("/textures/")
+        })
+        .ok_or_else(|| "Недопустимый адрес изображения".to_string())?;
+    Ok(format!("{}{}", base, path))
+}
+
+pub fn fetch_profile_image(api_url: &str, image_url: &str) -> Result<Vec<u8>, String> {
+    let url = image_path(api_url, image_url)?;
     let response = authorized(api_url, |access_token| {
         ureq::get(&url)
             .timeout(Duration::from_secs(15))
@@ -349,16 +359,98 @@ pub fn fetch_profile_image(api_url: &str, image_url: &str) -> Result<Vec<u8>, St
             .set("Authorization", &format!("Bearer {}", access_token))
             .call()
     })?;
+    read_limited_image(response, 8 * 1024 * 1024, "аватар")
+}
+
+fn read_limited_image(
+    response: ureq::Response,
+    limit: usize,
+    label: &str,
+) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
     response
         .into_reader()
-        .take(8 * 1024 * 1024 + 1)
+        .take(limit as u64 + 1)
         .read_to_end(&mut bytes)
-        .map_err(|e| format!("Не удалось загрузить аватар: {}", e))?;
-    if bytes.len() > 8 * 1024 * 1024 {
-        return Err("Файл аватара превышает 8 MB".to_string());
+        .map_err(|e| format!("Не удалось загрузить {}: {}", label, e))?;
+    if bytes.len() > limit {
+        return Err(format!(
+            "Файл {} превышает {} MB",
+            label,
+            limit / (1024 * 1024)
+        ));
     }
     Ok(bytes)
+}
+
+pub fn upload_texture(
+    api_url: &str,
+    kind: &str,
+    model: &str,
+    filename: &str,
+    bytes: &[u8],
+) -> Result<ApiUser, String> {
+    let url = format!("{}/me/skin", clean_base(api_url));
+    let boundary = format!("----MilwhyBoundary{}", uuid::Uuid::new_v4().simple());
+    let content_type = if kind == "cape_gif" || filename.to_lowercase().ends_with(".gif") {
+        "image/gif"
+    } else {
+        "image/png"
+    };
+    let safe_name: String = filename
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let safe_name = if safe_name.is_empty() {
+        if content_type == "image/gif" {
+            "cape.gif".to_string()
+        } else {
+            "texture.png".to_string()
+        }
+    } else {
+        safe_name
+    };
+    let mut body = Vec::with_capacity(bytes.len() + 512);
+    let mut field = |name: &str, value: &str| {
+        body.extend_from_slice(format!("--{}\r\n", boundary).as_bytes());
+        body.extend_from_slice(
+            format!("Content-Disposition: form-data; name=\"{name}\"\r\n\r\n").as_bytes(),
+        );
+        body.extend_from_slice(value.as_bytes());
+        body.extend_from_slice(b"\r\n");
+    };
+    field("kind", kind);
+    field("model", model);
+    body.extend_from_slice(format!("--{}\r\n", boundary).as_bytes());
+    body.extend_from_slice(
+        format!(
+            "Content-Disposition: form-data; name=\"file\"; filename=\"{safe_name}\"\r\nContent-Type: {content_type}\r\n\r\n"
+        )
+        .as_bytes(),
+    );
+    body.extend_from_slice(bytes);
+    body.extend_from_slice(b"\r\n");
+    body.extend_from_slice(format!("--{}--\r\n", boundary).as_bytes());
+    let response = authorized(api_url, |access_token| {
+        ureq::post(&url)
+            .timeout(Duration::from_secs(45))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", access_token))
+            .set(
+                "Content-Type",
+                &format!("multipart/form-data; boundary={}", boundary),
+            )
+            .send_bytes(&body)
+    })?;
+    response
+        .into_json::<ApiUser>()
+        .map_err(|e| format!("Некорректный ответ сервера: {}", e))
 }
 
 pub fn update_presence(
