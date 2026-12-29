@@ -7,6 +7,7 @@ pub mod icons;
 pub mod mods;
 pub mod settings;
 pub mod sidebar;
+pub mod skin_preview;
 pub mod topbar;
 pub mod versions;
 

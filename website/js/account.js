@@ -14,8 +14,20 @@
   var coverBlobUrl = null;
   var mediaSeq = { avatar: 0, cover: 0 };
   var capeAnimationBlobUrl = null;
-  var capeAnimationTimer = null;
+  var capeAnimationRaf = 0;
   var capeAnimationSeq = 0;
+  var capeAnimationImg = null;
+  var capeAnimationCtx = null;
+  var capeAnimationLast = null;
+  var capeAnimationFrames = null;
+  var localCapeBlob = null;
+  var viewerState = {
+    skinSrc: "assets/steve.png",
+    model: "classic",
+    capeSrc: null,
+    capeAnimSrc: null,
+    capeBlob: null
+  };
 
   function $(id) {
     return document.getElementById(id);
@@ -212,59 +224,240 @@
 
   function stopCapeAnimation() {
     capeAnimationSeq++;
-    if (capeAnimationTimer) clearInterval(capeAnimationTimer);
-    capeAnimationTimer = null;
+    if (capeAnimationRaf) cancelAnimationFrame(capeAnimationRaf);
+    capeAnimationRaf = 0;
+    capeAnimationFrames = null;
+    capeAnimationCtx = null;
+    capeAnimationLast = null;
+    if (capeAnimationImg) {
+      capeAnimationImg.onload = null;
+      capeAnimationImg.removeAttribute("src");
+      if (capeAnimationImg.parentNode) capeAnimationImg.parentNode.removeChild(capeAnimationImg);
+      capeAnimationImg = null;
+    }
     if (capeAnimationBlobUrl) URL.revokeObjectURL(capeAnimationBlobUrl);
     capeAnimationBlobUrl = null;
+    return capeAnimationSeq;
   }
 
-  function initViewer(skinSrc, model, capeSrc, capeAnimationSrc) {
+  async function decodeGifFrames(blob) {
+    if (typeof ImageDecoder === "undefined") return null;
+    var decoder = null;
+    try {
+      if (!(await ImageDecoder.isTypeSupported("image/gif"))) return null;
+      var data = await blob.arrayBuffer();
+      decoder = new ImageDecoder({ data: data, type: "image/gif" });
+      await decoder.tracks.ready;
+      var track = decoder.tracks.selectedTrack;
+      var count = track && track.frameCount ? track.frameCount : 0;
+      if (!count || count < 2) return null;
+      var frames = [];
+      for (var i = 0; i < count; i++) {
+        var result = await decoder.decode({ frameIndex: i });
+        var videoFrame = result.image;
+        var durationUs = videoFrame.duration || 100000;
+        var canvas = document.createElement("canvas");
+        canvas.width = 64;
+        canvas.height = 32;
+        var ctx = canvas.getContext("2d");
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(videoFrame, 0, 0, 64, 32);
+        frames.push({
+          canvas: canvas,
+          durationMs: Math.max(40, Math.min(durationUs / 1000, 2000))
+        });
+        videoFrame.close();
+      }
+      return frames.length >= 2 ? frames : null;
+    } catch (e) {
+      return null;
+    } finally {
+      if (decoder) {
+        try { decoder.close(); } catch (e) {}
+      }
+    }
+  }
+
+  function updateCapeTextureInPlace(frameCanvas) {
+    if (!skinViewer) return;
+    try {
+      if (!skinViewer.capeTexture || !skinViewer.capeCanvas) throw new Error("cape texture");
+      var canvas = skinViewer.capeCanvas;
+      var ctx = canvas.getContext("2d");
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(frameCanvas, 0, 0, canvas.width, canvas.height);
+      skinViewer.capeTexture.needsUpdate = true;
+    } catch (e) {
+      skinViewer.loadCape(frameCanvas);
+    }
+  }
+
+  function startGifFallback(imgUrl, seq) {
+    if (!skinViewer || seq !== capeAnimationSeq) return;
+    var img = document.createElement("img");
+    img.alt = "";
+    img.style.cssText = "position:fixed;left:0;top:0;width:2px;height:2px;opacity:0.01;pointer-events:none;z-index:-1;";
+    img.onload = function () {
+      if (seq !== capeAnimationSeq || !skinViewer) return;
+      var canvas = document.createElement("canvas");
+      canvas.width = 64;
+      canvas.height = 32;
+      var ctx = canvas.getContext("2d", { willReadFrequently: true });
+      ctx.imageSmoothingEnabled = false;
+      function draw() {
+        ctx.clearRect(0, 0, 64, 32);
+        ctx.drawImage(img, 0, 0, 64, 32);
+      }
+      draw();
+      skinViewer.loadCape(canvas);
+      capeAnimationCtx = ctx;
+      capeAnimationLast = ctx.getImageData(0, 0, 64, 32).data;
+      function tick() {
+        if (seq !== capeAnimationSeq || !skinViewer) return;
+        draw();
+        var cur = ctx.getImageData(0, 0, 64, 32).data;
+        var changed = false;
+        for (var i = 0; i < cur.length; i += 4) {
+          if (cur[i] !== capeAnimationLast[i] || cur[i + 1] !== capeAnimationLast[i + 1] ||
+              cur[i + 2] !== capeAnimationLast[i + 2] || cur[i + 3] !== capeAnimationLast[i + 3]) {
+            changed = true;
+            break;
+          }
+        }
+        if (changed) {
+          capeAnimationLast = cur;
+          updateCapeTextureInPlace(canvas);
+        }
+        capeAnimationRaf = requestAnimationFrame(tick);
+      }
+      capeAnimationRaf = requestAnimationFrame(tick);
+    };
+    img.onerror = function () {};
+    img.src = imgUrl;
+    document.body.appendChild(img);
+    capeAnimationImg = img;
+  }
+
+  function startCapeAnimation(blob, fallbackUrl, seq) {
+    if (!skinViewer || seq !== capeAnimationSeq) return;
+    decodeGifFrames(blob).then(function (frames) {
+      if (seq !== capeAnimationSeq || !skinViewer) return;
+      if (!frames || frames.length < 2) {
+        startGifFallback(fallbackUrl, seq);
+        return;
+      }
+      capeAnimationFrames = frames;
+      var idx = 0;
+      var frameStart = performance.now();
+      skinViewer.loadCape(frames[0].canvas);
+      function tick(now) {
+        if (seq !== capeAnimationSeq || !skinViewer || !capeAnimationFrames) return;
+        while (now - frameStart >= capeAnimationFrames[idx].durationMs) {
+          frameStart += capeAnimationFrames[idx].durationMs;
+          idx = (idx + 1) % capeAnimationFrames.length;
+          updateCapeTextureInPlace(capeAnimationFrames[idx].canvas);
+        }
+        capeAnimationRaf = requestAnimationFrame(tick);
+      }
+      capeAnimationRaf = requestAnimationFrame(tick);
+    }).catch(function () {
+      if (seq === capeAnimationSeq) startGifFallback(fallbackUrl, seq);
+    });
+  }
+
+  function loadAnimatedCapeFromBlob(blob, fallbackUrl) {
+    var seq = stopCapeAnimation();
+    if (!skinViewer || !blob) return;
+    startCapeAnimation(blob, fallbackUrl, seq);
+  }
+
+  function loadAnimatedCapeFromUrl(url) {
+    var seq = stopCapeAnimation();
+    if (!skinViewer || !url) return;
+    fetchMedia(url)
+      .then(function (res) {
+        if (!res.ok) throw new Error("cape");
+        return res.blob();
+      })
+      .then(function (blob) {
+        if (seq !== capeAnimationSeq || !skinViewer) return;
+        var objectUrl = URL.createObjectURL(blob);
+        if (capeAnimationBlobUrl) URL.revokeObjectURL(capeAnimationBlobUrl);
+        capeAnimationBlobUrl = objectUrl;
+        startCapeAnimation(blob, objectUrl, seq);
+      })
+      .catch(function () {
+        if (seq !== capeAnimationSeq || !skinViewer) return;
+        if (viewerState.capeSrc) skinViewer.loadCape(viewerState.capeSrc);
+      });
+  }
+
+  function ensureSkinViewer() {
     var canvas = $("skin_container");
-    if (!canvas || typeof skinview3d === "undefined") return;
-    stopCapeAnimation();
-    var animationSeq = capeAnimationSeq;
-    var src = skinSrc || "assets/steve.png";
+    if (!canvas || typeof skinview3d === "undefined") return false;
     if (!skinViewer) {
       skinViewer = new skinview3d.SkinViewer({
         canvas: canvas,
         width: 380,
         height: 420,
-        skin: src
+        skin: viewerState.skinSrc
       });
       skinViewer.animation = new skinview3d.WalkingAnimation();
       skinViewer.animation.speed = 0.65;
+    }
+    return true;
+  }
+
+  function applyViewerModel() {
+    if (!skinViewer) return;
+    skinViewer.loadSkin(viewerState.skinSrc, {
+      model: viewerState.model === "slim" ? "slim" : "default"
+    });
+  }
+
+  function applyViewerCape() {
+    if (!skinViewer) return;
+    if (viewerState.capeAnimSrc) {
+      if (viewerState.capeBlob) {
+        loadAnimatedCapeFromBlob(viewerState.capeBlob, viewerState.capeAnimSrc);
+      } else {
+        loadAnimatedCapeFromUrl(viewerState.capeAnimSrc);
+      }
+    } else if (viewerState.capeSrc) {
+      stopCapeAnimation();
+      skinViewer.loadCape(viewerState.capeSrc);
     } else {
-      skinViewer.loadSkin(src, { model: model === "slim" ? "slim" : "default" });
-    }
-    if (skinViewer && model) {
-      skinViewer.playerObject.skin.modelType = model === "slim" ? "slim" : "default";
-    }
-    if (skinViewer && capeSrc) {
-      skinViewer.loadCape(capeSrc);
-    } else if (skinViewer) {
+      stopCapeAnimation();
       skinViewer.loadCape(null);
     }
-    if (capeAnimationSrc) {
-      fetchMedia(capeAnimationSrc)
-        .then(function (response) {
-          if (!response.ok) throw new Error("cape");
-          return response.blob();
-        })
-        .then(function (blob) {
-          if (animationSeq !== capeAnimationSeq) return;
-          capeAnimationBlobUrl = URL.createObjectURL(blob);
-          var gif = new Image();
-          gif.onload = function () {
-            if (animationSeq !== capeAnimationSeq || !skinViewer) return;
-            skinViewer.loadCape(gif);
-            capeAnimationTimer = setInterval(function () {
-              if (animationSeq === capeAnimationSeq && skinViewer) skinViewer.loadCape(gif);
-            }, 100);
-          };
-          gif.src = capeAnimationBlobUrl;
-        })
-        .catch(function () {});
-    }
+  }
+
+  function initViewer(skinSrc, model, capeSrc, capeAnimationSrc) {
+    viewerState.skinSrc = skinSrc || "assets/steve.png";
+    viewerState.model = model === "slim" ? "slim" : "classic";
+    viewerState.capeSrc = capeSrc || null;
+    viewerState.capeAnimSrc = capeAnimationSrc || null;
+    viewerState.capeBlob = null;
+    if (!ensureSkinViewer()) return;
+    applyViewerModel();
+    applyViewerCape();
+  }
+
+  function resetViewerFromUser(user) {
+    var prevLocalSkin = localSkinBlobUrl;
+    var prevLocalCape = localCapeBlobUrl;
+    localSkinBlobUrl = null;
+    localCapeBlobUrl = null;
+    localCapeBlob = null;
+    initViewer(
+      user.skin_url || "assets/steve.png",
+      user.skin_model,
+      user.cape_url,
+      user.cape_animation_url
+    );
+    if (prevLocalSkin) URL.revokeObjectURL(prevLocalSkin);
+    if (prevLocalCape) URL.revokeObjectURL(prevLocalCape);
   }
 
   function showAuth() {
@@ -299,7 +492,7 @@
     if (navAdminLink) navAdminLink.style.display = isAdm ? "inline-flex" : "none";
     if (profAdminBtn) profAdminBtn.style.display = isAdm ? "inline-flex" : "none";
     applyMediaState(user);
-    initViewer(user.skin_url || "assets/steve.png", user.skin_model, user.cape_url, user.cape_animation_url);
+    resetViewerFromUser(user);
   }
 
   async function submitProfileMedia(kind, fileInput, btn) {
@@ -489,17 +682,16 @@
       if (!f) return;
       if (localSkinBlobUrl) URL.revokeObjectURL(localSkinBlobUrl);
       localSkinBlobUrl = URL.createObjectURL(f);
-      initViewer(localSkinBlobUrl, skinModel.value, currentUser && currentUser.cape_url);
+      viewerState.skinSrc = localSkinBlobUrl;
+      viewerState.model = skinModel.value === "slim" ? "slim" : "classic";
+      if (ensureSkinViewer()) applyViewerModel();
     });
   }
 
   if (skinModel) {
     skinModel.addEventListener("change", function () {
-      initViewer(
-        localSkinBlobUrl || (currentUser && currentUser.skin_url) || "assets/steve.png",
-        skinModel.value,
-        localCapeBlobUrl || (currentUser && currentUser.cape_url)
-      );
+      viewerState.model = skinModel.value === "slim" ? "slim" : "classic";
+      if (ensureSkinViewer()) applyViewerModel();
     });
   }
 
@@ -509,7 +701,18 @@
       if (!f) return;
       if (localCapeBlobUrl) URL.revokeObjectURL(localCapeBlobUrl);
       localCapeBlobUrl = URL.createObjectURL(f);
-      if (skinViewer) skinViewer.loadCape(localCapeBlobUrl);
+      localCapeBlob = f;
+      var isGif = f.type === "image/gif" || /\.gif$/i.test(f.name);
+      if (isGif) {
+        viewerState.capeSrc = null;
+        viewerState.capeAnimSrc = localCapeBlobUrl;
+        viewerState.capeBlob = f;
+      } else {
+        viewerState.capeAnimSrc = null;
+        viewerState.capeBlob = null;
+        viewerState.capeSrc = localCapeBlobUrl;
+      }
+      if (ensureSkinViewer()) applyViewerCape();
     });
   }
 

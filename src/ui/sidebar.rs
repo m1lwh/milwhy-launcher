@@ -231,11 +231,6 @@ pub fn show(app: &mut MilwhyApp, ctx: &egui::Context, p: &Palette, s: &Strings) 
                                                     .font(bold_font(10.0))
                                                     .color(p.text),
                                                 );
-                                                ui.label(
-                                                    egui::RichText::new("BETA")
-                                                        .font(bold_font(9.0))
-                                                        .color(p.accent),
-                                                );
                                             });
                                         });
                                 });

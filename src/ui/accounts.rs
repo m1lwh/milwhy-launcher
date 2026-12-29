@@ -783,6 +783,9 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                     app.toast("Фото сброшено", ToastKind::Info);
                 }
             }
+
+            ui.add_space(18.0);
+            crate::ui::skin_preview::show_panel(app, ui, p);
         });
 
     if cfg_changed {

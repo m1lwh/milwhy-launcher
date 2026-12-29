@@ -34,8 +34,8 @@ use crate::core::perf_check::{analyze_launch_config, PerfReport};
 use crate::core::skin_server;
 use crate::core::storage::{
     import_build_icon, import_custom_avatar, launcher_rss_mb, load_accounts, load_avatar_rgba,
-    load_config, load_profiles, pick_image_file, save_accounts, save_config, save_profiles,
-    total_system_ram_mb,
+    load_config, load_profiles, pick_image_file, pick_texture_file, save_accounts, save_config,
+    save_profiles, total_system_ram_mb,
 };
 use crate::i18n::tr;
 use crate::models::account::{Account, AccountType, AccountsStore};
@@ -50,6 +50,7 @@ use crate::theme::{
 };
 use crate::ui;
 use crate::ui::icons::{self, Icon};
+use crate::ui::skin_preview::{self, PreviewFrame, PreviewRemote, SkinPreview, TextureKind};
 use egui::{ColorImage, Pos2, TextureHandle, TextureOptions, Vec2};
 use std::collections::{HashMap, VecDeque};
 use std::process::Child;
@@ -123,6 +124,9 @@ pub enum BgEvent {
     MilwhyAuthDone(Result<(Account, String, String, ApiUser), String>),
     MilwhySessionRestored(Result<(Account, String, String, ApiUser), milwhy_api::RefreshError>),
     MilwhyLoggedOut,
+    MilwhyPreviewLoaded(PreviewRemote),
+    MilwhyTexturePicked(TextureKind, String, Result<Vec<u8>, String>),
+    MilwhyTextureUploaded(TextureKind, Result<ApiUser, String>),
     MilwhyFriendsLoaded(Result<FriendsResponse, String>),
     MilwhyFriendActionDone(Result<String, String>),
     JavaDownloaded(u32, Result<std::path::PathBuf, String>),
@@ -192,6 +196,7 @@ pub struct MilwhyApp {
     pub milwhy_busy: bool,
     pub milwhy_access_token: Option<String>,
     pub milwhy_user: Option<ApiUser>,
+    pub preview: SkinPreview,
     pub milwhy_friends: FriendsResponse,
     pub milwhy_friend_input: String,
     pub milwhy_friends_busy: bool,
@@ -440,6 +445,7 @@ impl MilwhyApp {
             milwhy_busy: false,
             milwhy_access_token: None,
             milwhy_user: None,
+            preview: SkinPreview::new(),
             milwhy_friends: FriendsResponse::default(),
             milwhy_friend_input: String::new(),
             milwhy_friends_busy: false,
@@ -1158,6 +1164,232 @@ impl MilwhyApp {
                 self.custom_avatar_textures.insert(key, tex);
             }
         }
+    }
+
+    pub fn request_milwhy_preview(&mut self) {
+        let Some(user) = self.milwhy_user.clone() else {
+            return;
+        };
+        if self.preview.loading && self.preview.loading_uuid.as_deref() == Some(user.uuid.as_str())
+        {
+            return;
+        }
+        self.preview.loading = true;
+        self.preview.loading_uuid = Some(user.uuid.clone());
+        self.preview.needs_reload = false;
+        let api_url = milwhy_api::MILWHY_API_URL.to_string();
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let mut error: Option<String> = None;
+            let skin = match user.skin_url.as_deref().filter(|s| !s.is_empty()) {
+                Some(url) => match milwhy_api::fetch_profile_image(&api_url, url) {
+                    Ok(bytes) => match skin_preview::decode_skin_image(&bytes) {
+                        Ok(data) => Some(data),
+                        Err(e) => {
+                            if error.is_none() {
+                                error = Some(format!("Скин: {}", e));
+                            }
+                            None
+                        }
+                    },
+                    Err(e) => {
+                        if error.is_none() {
+                            error = Some(format!("Скин: {}", e));
+                        }
+                        None
+                    }
+                },
+                None => None,
+            };
+            let mut cape: Option<Vec<PreviewFrame>> = None;
+            let mut cape_is_gif = false;
+            if let Some(url) = user.cape_animation_url.as_deref().filter(|s| !s.is_empty()) {
+                match milwhy_api::fetch_profile_image(&api_url, url) {
+                    Ok(bytes) => match skin_preview::decode_gif_frames(&bytes) {
+                        Ok(frames) if !frames.is_empty() => {
+                            cape_is_gif = frames.len() > 1;
+                            cape = Some(frames);
+                        }
+                        Ok(_) => {}
+                        Err(e) => {
+                            if error.is_none() {
+                                error = Some(format!("GIF-плащ: {}", e));
+                            }
+                        }
+                    },
+                    Err(e) => {
+                        if error.is_none() {
+                            error = Some(format!("GIF-плащ: {}", e));
+                        }
+                    }
+                }
+            }
+            if cape.is_none() {
+                if let Some(url) = user.cape_url.as_deref().filter(|s| !s.is_empty()) {
+                    match milwhy_api::fetch_profile_image(&api_url, url) {
+                        Ok(bytes) => match skin_preview::decode_cape_png(&bytes) {
+                            Ok(frame) => {
+                                cape = Some(vec![frame]);
+                                cape_is_gif = false;
+                            }
+                            Err(e) => {
+                                if error.is_none() {
+                                    error = Some(format!("Плащ: {}", e));
+                                }
+                            }
+                        },
+                        Err(e) => {
+                            if error.is_none() {
+                                error = Some(format!("Плащ: {}", e));
+                            }
+                        }
+                    }
+                }
+            }
+            let _ = tx.send(BgEvent::MilwhyPreviewLoaded(PreviewRemote {
+                uuid: user.uuid,
+                model: user
+                    .skin_model
+                    .clone()
+                    .unwrap_or_else(|| "classic".to_string()),
+                skin,
+                cape,
+                cape_is_gif,
+                error,
+            }));
+        });
+    }
+
+    pub fn start_milwhy_texture_pick(&mut self, kind: TextureKind) {
+        if self.milwhy_user.is_none() {
+            self.toast("Войдите в Milwhy-аккаунт", ToastKind::Error);
+            return;
+        }
+        if self.preview.picking || self.preview.busy_kind.is_some() {
+            return;
+        }
+        self.preview.picking = true;
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let Some(path) = pick_texture_file(kind.pick_kind()) else {
+                let _ = tx.send(BgEvent::MilwhyTexturePicked(
+                    kind,
+                    String::new(),
+                    Err("Файл не выбран".to_string()),
+                ));
+                return;
+            };
+            let name = path
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("texture")
+                .to_string();
+            let res = std::fs::read(&path).map_err(|e| format!("Не удалось прочитать файл: {}", e));
+            let _ = tx.send(BgEvent::MilwhyTexturePicked(kind, name, res));
+        });
+    }
+
+    fn start_milwhy_texture_upload(
+        &mut self,
+        kind: TextureKind,
+        filename: String,
+        bytes: Vec<u8>,
+        model: String,
+    ) {
+        let api_url = milwhy_api::MILWHY_API_URL.to_string();
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res =
+                milwhy_api::upload_texture(&api_url, kind.api_kind(), &model, &filename, &bytes);
+            let _ = tx.send(BgEvent::MilwhyTextureUploaded(kind, res));
+        });
+    }
+
+    pub fn set_milwhy_skin_model(&mut self, slim: bool) {
+        if self.preview.slim == slim {
+            return;
+        }
+        if self.preview.busy_kind.is_some() || self.preview.picking {
+            return;
+        }
+        if self.milwhy_user.is_none() {
+            self.toast("Войдите в Milwhy-аккаунт", ToastKind::Error);
+            return;
+        }
+        let Some(skin) = self.preview.skin_data.clone() else {
+            self.toast("Сначала загрузите скин", ToastKind::Error);
+            return;
+        };
+        self.preview.slim = slim;
+        self.preview.needs_reload = false;
+        if let Some(user) = &self.milwhy_user {
+            self.preview.synced_uuid = Some(user.uuid.clone());
+        }
+        self.preview.status = None;
+        self.preview.busy_kind = Some(TextureKind::Skin);
+        let model = if slim { "slim" } else { "classic" }.to_string();
+        self.start_milwhy_texture_upload(
+            TextureKind::Skin,
+            "skin.png".to_string(),
+            skin.bytes,
+            model,
+        );
+    }
+
+    fn apply_texture_picked(
+        &mut self,
+        ctx: &egui::Context,
+        kind: TextureKind,
+        name: String,
+        bytes: Vec<u8>,
+    ) {
+        let Some(user) = self.milwhy_user.clone() else {
+            self.toast("Войдите в Milwhy-аккаунт", ToastKind::Error);
+            return;
+        };
+        match kind {
+            TextureKind::Skin => match skin_preview::decode_skin_image(&bytes) {
+                Ok(data) => self.preview.set_skin(ctx, data, Some(name.clone())),
+                Err(e) => {
+                    self.preview.status = Some((e.clone(), true));
+                    self.push_log(format!("[ERR] Скин: {}", e));
+                    self.toast(e, ToastKind::Error);
+                    return;
+                }
+            },
+            TextureKind::Cape => match skin_preview::decode_cape_png(&bytes) {
+                Ok(frame) => {
+                    self.preview
+                        .set_cape(ctx, vec![frame], false, Some(name.clone()));
+                    self.preview.gif_label = None;
+                }
+                Err(e) => {
+                    self.preview.status = Some((e.clone(), true));
+                    self.push_log(format!("[ERR] Плащ: {}", e));
+                    self.toast(e, ToastKind::Error);
+                    return;
+                }
+            },
+            TextureKind::CapeGif => match skin_preview::validate_gif_upload(&bytes) {
+                Ok(frames) => {
+                    let count = frames.len();
+                    self.preview.set_cape(ctx, frames, true, Some(name.clone()));
+                    self.preview.gif_label = Some(format!("{} ({} кадров)", name, count));
+                }
+                Err(e) => {
+                    self.preview.status = Some((e.clone(), true));
+                    self.push_log(format!("[ERR] GIF-плащ: {}", e));
+                    self.toast(e, ToastKind::Error);
+                    return;
+                }
+            },
+        }
+        self.preview.synced_uuid = Some(user.uuid.clone());
+        self.preview.needs_reload = false;
+        self.preview.status = None;
+        self.preview.busy_kind = Some(kind);
+        let model = if self.preview.slim { "slim" } else { "classic" }.to_string();
+        self.start_milwhy_texture_upload(kind, name, bytes, model);
     }
 
     fn request_milwhy_avatar(&self, account: &Account) {
@@ -2044,6 +2276,9 @@ impl MilwhyApp {
                     self.milwhy_busy = false;
                     self.milwhy_password_input.clear();
                     self.milwhy_access_token = Some(access);
+                    if self.preview.synced_uuid.as_deref() != Some(user.uuid.as_str()) {
+                        self.preview.clear();
+                    }
                     self.sync_milwhy_textures(user.uuid.clone());
                     self.milwhy_user = Some(user);
                     self.request_milwhy_avatar(&acc);
@@ -2064,6 +2299,9 @@ impl MilwhyApp {
                 BgEvent::MilwhySessionRestored(Ok((acc, access, _refresh, user))) => {
                     self.milwhy_session_restoring = false;
                     self.milwhy_access_token = Some(access);
+                    if self.preview.synced_uuid.as_deref() != Some(user.uuid.as_str()) {
+                        self.preview.clear();
+                    }
                     self.sync_milwhy_textures(user.uuid.clone());
                     self.milwhy_user = Some(user);
                     self.request_milwhy_avatar(&acc);
@@ -2092,7 +2330,82 @@ impl MilwhyApp {
                     self.milwhy_access_token = None;
                     self.milwhy_user = None;
                     self.milwhy_friends = FriendsResponse::default();
+                    self.preview.clear();
                     self.toast("Выход из аккаунта Milwhy выполнен", ToastKind::Info);
+                }
+                BgEvent::MilwhyPreviewLoaded(remote) => {
+                    let current = self.milwhy_user.as_ref().map(|u| u.uuid.clone());
+                    if current.as_deref() == Some(remote.uuid.as_str()) {
+                        self.preview.loading = false;
+                        self.preview.loading_uuid = None;
+                        self.preview.slim = remote.model == "slim";
+                        if let Some(skin) = remote.skin {
+                            self.preview.set_skin(ctx, skin, None);
+                        }
+                        match remote.cape {
+                            Some(frames) => {
+                                let is_gif = remote.cape_is_gif && frames.len() > 1;
+                                self.preview.set_cape(ctx, frames, is_gif, None);
+                                if is_gif {
+                                    self.preview.gif_label = None;
+                                }
+                            }
+                            None => self.preview.clear_cape(),
+                        }
+                        self.preview.status = remote.error.map(|e| (e, true));
+                        self.preview.synced_uuid = Some(remote.uuid);
+                        self.preview.needs_reload = false;
+                    } else if self.preview.loading_uuid.as_deref() == Some(remote.uuid.as_str()) {
+                        self.preview.loading = false;
+                        self.preview.loading_uuid = None;
+                    }
+                }
+                BgEvent::MilwhyTexturePicked(kind, name, Ok(bytes)) => {
+                    self.preview.picking = false;
+                    self.apply_texture_picked(ctx, kind, name, bytes);
+                }
+                BgEvent::MilwhyTexturePicked(_, _, Err(e)) => {
+                    self.preview.picking = false;
+                    if !e.is_empty() && e != "Файл не выбран" {
+                        self.push_log(format!("[ERR] {}", e));
+                        self.toast(e, ToastKind::Error);
+                    }
+                }
+                BgEvent::MilwhyTextureUploaded(kind, Ok(user)) => {
+                    self.preview.busy_kind = None;
+                    self.preview.slim = user.skin_model.as_deref() == Some("slim");
+                    self.preview.synced_uuid = Some(user.uuid.clone());
+                    self.preview.needs_reload = false;
+                    self.preview.status = Some((format!("{} обновлён", kind.label()), false));
+                    let mut accounts_changed = false;
+                    for acc in self.accounts.accounts.iter_mut() {
+                        if acc.account_type == AccountType::Milwhy
+                            && acc.uuid.eq_ignore_ascii_case(&user.uuid)
+                        {
+                            acc.skin_url = user.skin_url.clone();
+                            acc.avatar_url = user.avatar_url.clone();
+                            accounts_changed = true;
+                        }
+                    }
+                    if accounts_changed {
+                        self.save_accs();
+                    }
+                    self.milwhy_user = Some(user.clone());
+                    self.sync_milwhy_textures(user.uuid.clone());
+                    self.push_log(format!(
+                        "[MILWHY-ACC] {} обновлён: {}",
+                        kind.label(),
+                        user.username
+                    ));
+                    self.toast(format!("{} обновлён", kind.label()), ToastKind::Success);
+                }
+                BgEvent::MilwhyTextureUploaded(kind, Err(e)) => {
+                    self.preview.busy_kind = None;
+                    self.preview.needs_reload = true;
+                    self.preview.synced_uuid = None;
+                    self.preview.status = Some((e.clone(), true));
+                    self.push_log(format!("[ERR] {}: {}", kind.label(), e));
+                    self.toast(e, ToastKind::Error);
                 }
                 BgEvent::MilwhyFriendsLoaded(Ok(data)) => {
                     self.milwhy_friends_busy = false;

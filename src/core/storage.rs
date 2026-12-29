@@ -98,6 +98,33 @@ pub fn pick_image_file() -> Option<PathBuf> {
     None
 }
 
+pub fn pick_texture_file(kind: &str) -> Option<PathBuf> {
+    let (title, filter) = match kind {
+        "skin" => ("Выберите скин", "PNG | *.png *.PNG"),
+        "cape" => ("Выберите плащ (PNG 64x32)", "PNG | *.png *.PNG"),
+        _ => ("Выберите GIF-плащ", "GIF | *.gif *.GIF"),
+    };
+    #[cfg(target_os = "linux")]
+    {
+        let out = std::process::Command::new("zenity")
+            .args([
+                "--file-selection",
+                &format!("--title={title}"),
+                &format!("--file-filter={filter}"),
+            ])
+            .output()
+            .ok()?;
+        if out.status.success() {
+            let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if !s.is_empty() {
+                return Some(PathBuf::from(s));
+            }
+        }
+    }
+    let _ = (title, filter);
+    None
+}
+
 pub fn import_custom_avatar(account_id: &str, src: &Path) -> Result<(String, usize, usize, Vec<u8>), String> {
     let bytes = fs::read(src).map_err(|e| format!("Не удалось прочитать фото: {}", e))?;
     let img = image::load_from_memory(&bytes)
