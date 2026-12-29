@@ -1,10 +1,12 @@
 (function () {
+  if (window.MILWHY_REDIRECTING) return;
   var API = (window.MILWHY_API_CONFIG && window.MILWHY_API_CONFIG.baseUrl) || "http://127.0.0.1:8000";
   var LEGACY_RT_KEY = "milwhy_refresh_token";
   var LEGACY_USER_KEY = "milwhy_cached_user";
 
   var accessToken = null;
   var refreshInFlight = null;
+  var refreshUnavailable = false;
   var authMode = "login";
   var currentUser = null;
   var skinViewer = null;
@@ -107,26 +109,24 @@
 
   function tryRefresh() {
     if (refreshInFlight) return refreshInFlight;
+    refreshUnavailable = false;
     refreshInFlight = (async function () {
       try {
-        var res = await fetch(API + "/auth/refresh", {
-          method: "POST",
-          credentials: "include",
-          headers: { "Content-Type": "application/json" },
-          body: "{}"
-        });
+        var res = await window.MilwhySession.request(API, "refresh");
         if (!res.ok) {
-          clearSession();
+          if (res.status === 401) clearSession();
+          else refreshUnavailable = true;
           return false;
         }
         var data = await res.json().catch(function () { return {}; });
         if (!data.access_token) {
-          clearSession();
+          refreshUnavailable = true;
           return false;
         }
         saveSession(data);
         return true;
       } catch (e) {
+        refreshUnavailable = true;
         return false;
       }
     })();
@@ -140,12 +140,18 @@
     var o = Object.assign({ credentials: "include" }, opts || {});
     o.headers = Object.assign({}, o.headers || {});
     if (accessToken) o.headers.Authorization = "Bearer " + accessToken;
-    var res = await fetch(API + path, o);
+    async function send() {
+      if (path === "/auth/change-password") {
+        return window.MilwhySession.request(API, "change-password", JSON.parse(o.body), accessToken);
+      }
+      return fetch(API + path, o);
+    }
+    var res = await send();
     if (res.status === 401 && !isAuthPath(path)) {
       var refreshed = await tryRefresh();
       if (refreshed) {
         o.headers.Authorization = "Bearer " + accessToken;
-        res = await fetch(API + path, o);
+        res = await send();
       }
     }
     return res;
@@ -546,14 +552,9 @@
       var path = authMode === "register" ? "/auth/register" : "/auth/login";
       authBtn.disabled = true;
       try {
-        var res = await fetch(API + path, {
-          method: "POST",
-          credentials: "include",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            username: authUser.value.trim(),
-            password: authPass.value
-          })
+        var res = await window.MilwhySession.request(API, path.slice("/auth/".length), {
+          username: authUser.value.trim(),
+          password: authPass.value
         });
         var data = await res.json().catch(function () { return {}; });
         if (!res.ok) {
@@ -575,12 +576,12 @@
   if (logoutBtn) {
     logoutBtn.addEventListener("click", async function () {
       try {
-        await apiFetch("/auth/logout", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: "{}"
-        });
-      } catch (e) {}
+        var response = await window.MilwhySession.request(API, "logout");
+        if (!response.ok) throw new Error("Logout failed");
+      } catch (e) {
+        notify("Не удалось завершить сессию. Повторите выход.", true);
+        return;
+      }
       clearSession();
       showAuth();
       clearNotice();
@@ -790,12 +791,27 @@
     });
   }
 
-  (async function boot() {
+  async function boot() {
     var ok = await tryRefresh();
     if (ok && currentUser) {
+      clearNotice();
       showProfile(currentUser);
     } else {
       showAuth();
+      if (refreshUnavailable && noticeEl) {
+        notify("Не удалось проверить сессию. Попробуйте ещё раз.", true);
+        var retry = document.createElement("button");
+        retry.type = "button";
+        retry.className = "btn btn-sm";
+        retry.textContent = "Повторить";
+        retry.addEventListener("click", function () {
+          retry.disabled = true;
+          boot();
+        });
+        noticeEl.appendChild(document.createTextNode(" "));
+        noticeEl.appendChild(retry);
+      }
     }
-  })();
+  }
+  boot();
 })();
