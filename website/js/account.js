@@ -797,33 +797,38 @@
   }
 
   async function boot() {
+    authView.style.display = "none";
+    profileView.style.display = "none";
+    notify("Проверяем сессию…", false);
     var ok = await tryRefresh();
     if (ok && currentUser) {
       clearNotice();
       showProfile(currentUser);
     } else {
       showAuth();
-      if (refreshUnavailable && noticeEl) {
-        var message = "Не удалось связаться с сервером. Попробуйте ещё раз.";
-        if (refreshFailureStatus === 429) {
-          message = "Слишком много запросов. Повторите через 5 минут.";
-        } else if (refreshFailureStatus === 403) {
-          message = "Сервер отклонил проверку сессии (403). Обновите страницу позже.";
-        } else if (refreshFailureStatus) {
-          message = "Сервер не смог проверить сессию (" + refreshFailureStatus + "). Попробуйте позже.";
-        }
-        notify(message, true);
-        var retry = document.createElement("button");
-        retry.type = "button";
-        retry.className = "btn btn-sm";
-        retry.textContent = "Повторить";
-        retry.addEventListener("click", function () {
-          retry.disabled = true;
-          boot();
-        });
-        noticeEl.appendChild(document.createTextNode(" "));
-        noticeEl.appendChild(retry);
+      if (!refreshUnavailable) {
+        clearNotice();
+        return;
       }
+      var message = "Не удалось связаться с сервером. Попробуйте ещё раз.";
+      if (refreshFailureStatus === 429) {
+        message = "Слишком много запросов. Повторите через 5 минут.";
+      } else if (refreshFailureStatus === 403) {
+        message = "Сервер отклонил проверку сессии (403). Обновите страницу позже.";
+      } else if (refreshFailureStatus) {
+        message = "Сервер не смог проверить сессию (" + refreshFailureStatus + "). Попробуйте позже.";
+      }
+      notify(message, true);
+      var retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "btn btn-sm";
+      retry.textContent = "Повторить";
+      retry.addEventListener("click", function () {
+        retry.disabled = true;
+        boot();
+      });
+      noticeEl.appendChild(document.createTextNode(" "));
+      noticeEl.appendChild(retry);
     }
   }
   boot();
