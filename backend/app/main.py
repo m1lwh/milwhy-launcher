@@ -84,11 +84,17 @@ async def security_headers(request: Request, call_next):
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["X-Frame-Options"] = "DENY"
     resp.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    resp.headers["Content-Security-Policy"] = (
+resp.headers["Content-Security-Policy"] = (
         "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; "
-        "script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "script-src 'self' 'unsafe-inline' https://pagead2.googlesyndication.com "
+        "https://tpc.googlesyndication.com https://www.googletagservices.com "
+        "https://adservice.google.com; "
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; "
-        "connect-src 'self' https: wss:"
+        "frame-src 'self' https://googleads.g.doubleclick.net "
+        "https://tpc.googlesyndication.com https://www.google.com; "
+        "connect-src 'self' https: wss: https://pagead2.googlesyndication.com "
+        "https://adservice.google.com https://*.googlesyndication.com"
     )
     if settings.cookie_secure:
         resp.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
