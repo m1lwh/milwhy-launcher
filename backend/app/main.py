@@ -2,6 +2,8 @@ import asyncio
 import base64
 import json
 import logging
+import re
+import secrets
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -38,6 +40,7 @@ from .security import (
     make_user_uuid,
     rate_limiter,
     validate_password,
+    validate_public_server,
     validate_username,
     verify_password,
 )
@@ -122,6 +125,26 @@ class ProfileUpdateBody(BaseModel):
     allow_friend_requests: bool | None = None
 
 
+class PlaytimeBody(BaseModel):
+    playtime_secs: int = Field(ge=0, le=200_000_000_000)
+
+
+class BuildShareBody(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    mc_version: str = Field(default="", max_length=40)
+    loader: str = Field(default="", max_length=24)
+    build: dict[str, Any]
+
+
+class ServerInviteBody(BaseModel):
+    username: str | None = Field(default=None, max_length=64)
+    friend_id: int | None = None
+    host: str = Field(min_length=1, max_length=255)
+    port: int = Field(default=25565, ge=1, le=65535)
+    name: str = Field(default="", max_length=64)
+    mc_version: str = Field(default="", max_length=40)
+
+
 def _client_ip(request: Request) -> str:
     fwd = request.headers.get("x-forwarded-for")
     if fwd:
@@ -164,6 +187,10 @@ def _is_admin_user(row: dict[str, Any]) -> bool:
     return str(row.get("username_lower") or "").lower() == settings.admin_username
 
 
+def _is_owner_user(row: dict[str, Any]) -> bool:
+    return str(row.get("username_lower") or "").lower() == "m1lwh"
+
+
 def _avatar_url(row: dict[str, Any]) -> str | None:
     if int(row.get("avatar_version") or 0) <= 0:
         return None
@@ -194,6 +221,8 @@ def _public_user(row: dict[str, Any]) -> dict[str, Any]:
         "cape_url": storage.public_url(row.get("cape_key"), int(row.get("cape_version") or 0)),
         "cape_animation_url": _cape_animation_url(row),
         "is_admin": _is_admin_user(row),
+        "is_owner": _is_owner_user(row),
+        "playtime_secs": int(row.get("playtime_secs") or 0),
         "created_at": row["created_at"],
     }
 
@@ -662,6 +691,323 @@ def update_my_profile(
     return _me_response(updated)
 
 
+SYNC_THEME_KEYS = {"theme", "custom_theme"}
+SYNC_SETTING_KEYS = {
+    "language",
+    "auto_memory",
+    "memory_mb",
+    "max_xms",
+    "jvm_preset",
+    "custom_jvm_args",
+    "custom_game_args",
+    "window_width",
+    "window_height",
+    "fullscreen",
+    "gpu_mode",
+    "use_gamemode",
+    "open_console_on_crash",
+    "discord_rpc_enabled",
+    "milwhy_share_server",
+    "verify_hashes",
+    "concurrent_downloads",
+    "compact_sidebar",
+    "animated_banner",
+    "winter_snow_enabled",
+    "mascot",
+    "backup_before_updates",
+    "cloud_sync_enabled",
+    "suppress_perf_warning",
+}
+
+TENURE_ACHIEVEMENTS = [
+    (30, "1 месяц с нами!", "Первый месяц в лагере Milwhy"),
+    (180, "6 месяцев с нами!", "Полгода с лаунчером Milwhy"),
+    (365, "1 год с нами!", "Целый год вместе"),
+    (730, "2 года с нами!", "Два года в сообществе"),
+    (1825, "5 лет с нами!", "Полпятилетия с Milwhy"),
+    (3650, "10 лет с нами!", "Десятилетие Milwhy"),
+]
+
+PLAYTIME_ACHIEVEMENTS = [
+    (3600, "1 час в игре", "Первые 60 минут в Minecraft"),
+    (36000, "10 часов в игре", "10 часов за любимым делом"),
+    (360000, "100 часов в игре", "Сотня часов в Minecraft"),
+    (1800000, "500 часов в игре", "Полтысячи часов в игре"),
+    (3600000, "1000 часов в игре", "Тысяча часов в Minecraft"),
+    (7200000, "2000 часов в игре", "Две тысячи часов в Minecraft"),
+]
+
+
+def _build_achievements(created_at: int, playtime_secs: int, now: int | None = None) -> list[dict[str, Any]]:
+    now = int(time.time()) if now is None else int(now)
+    created = max(0, int(created_at or 0))
+    tenure_secs = max(0, now - created)
+    play_secs = max(0, int(playtime_secs or 0))
+    items: list[dict[str, Any]] = []
+    for days, title, desc in TENURE_ACHIEVEMENTS:
+        target = days * 86400
+        items.append(
+            {
+                "id": f"tenure_{days}d",
+                "category": "tenure",
+                "title": title,
+                "description": desc,
+                "unlocked": tenure_secs >= target,
+                "progress": min(1.0, round(tenure_secs / target, 4)),
+                "current": tenure_secs,
+                "target": target,
+                "unit": "seconds",
+            }
+        )
+    for seconds, title, desc in PLAYTIME_ACHIEVEMENTS:
+        items.append(
+            {
+                "id": f"playtime_{seconds}s",
+                "category": "playtime",
+                "title": title,
+                "description": desc,
+                "unlocked": play_secs >= seconds,
+                "progress": min(1.0, round(play_secs / seconds, 4)),
+                "current": play_secs,
+                "target": seconds,
+                "unit": "seconds",
+            }
+        )
+    return items
+
+
+def _achievement_payload(row: dict[str, Any]) -> dict[str, Any]:
+    now = int(time.time())
+    created = int(row.get("created_at") or now)
+    playtime = int(row.get("playtime_secs") or 0)
+    items = _build_achievements(created, playtime, now)
+    return {
+        "achievements": items,
+        "unlocked_count": sum(1 for item in items if item["unlocked"]),
+        "total": len(items),
+        "tenure_days": max(0, (now - created) // 86400),
+        "playtime_secs": playtime,
+        "is_owner": _is_owner_user(row),
+    }
+
+
+def _parse_sync_json(raw: Any) -> dict[str, Any]:
+    if isinstance(raw, dict):
+        return raw
+    try:
+        parsed = json.loads(raw or "{}")
+    except Exception:
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def _clean_sync_object(value: Any, allowed: set[str], label: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise HTTPException(status_code=400, detail=f"{label} должен быть объектом")
+    cleaned = {key: val for key, val in value.items() if key in allowed}
+    encoded = json.dumps(cleaned, ensure_ascii=False, separators=(",", ":"))
+    if len(encoded.encode("utf-8")) > 20000:
+        raise HTTPException(status_code=400, detail=f"{label} слишком большой")
+    return cleaned
+
+
+@app.get("/me/achievements")
+def my_achievements(user: dict[str, Any] = Depends(current_user)) -> dict[str, Any]:
+    return _achievement_payload(user)
+
+
+@app.get("/users/{uuid_or_name}/achievements")
+def user_achievements(
+    uuid_or_name: str,
+    viewer: dict[str, Any] | None = Depends(optional_user),
+) -> dict[str, Any]:
+    row = _find_user(uuid_or_name)
+    if not row:
+        raise HTTPException(status_code=404, detail="Пользователь не найден")
+    if not _can_view_profile(row, viewer):
+        raise HTTPException(status_code=403, detail="Достижения скрыты настройками приватности")
+    return _achievement_payload(row)
+
+
+@app.post("/me/playtime")
+def update_my_playtime(
+    body: PlaytimeBody,
+    user: dict[str, Any] = Depends(current_user),
+) -> dict[str, Any]:
+    uid = int(user["id"])
+    db.execute(
+        "UPDATE users SET playtime_secs = %s WHERE id = %s AND playtime_secs < %s",
+        (body.playtime_secs, uid, body.playtime_secs),
+    )
+    updated = db.query_one("SELECT * FROM users WHERE id = %s", (uid,))
+    if not updated:
+        raise HTTPException(status_code=404, detail="Пользователь не найден")
+    data = _me_response(updated)
+    data.update(_achievement_payload(updated))
+    return data
+
+
+@app.get("/me/sync")
+def get_my_sync(user: dict[str, Any] = Depends(current_user)) -> dict[str, Any]:
+    row = db.query_one("SELECT * FROM user_sync WHERE user_id = %s", (int(user["id"]),))
+    if not row:
+        return {"theme": {}, "settings": {}, "updated_at": 0}
+    return {
+        "theme": _parse_sync_json(row.get("theme_json")),
+        "settings": _parse_sync_json(row.get("settings_json")),
+        "updated_at": int(row.get("updated_at") or 0),
+    }
+
+
+@app.put("/me/sync")
+async def put_my_sync(
+    request: Request,
+    user: dict[str, Any] = Depends(current_user),
+) -> dict[str, Any]:
+    uid = int(user["id"])
+    try:
+        payload = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Некорректный JSON")
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Ожидается объект")
+    unknown = set(payload.keys()) - {"theme", "settings"}
+    if unknown:
+        raise HTTPException(
+            status_code=400,
+            detail="Синхронизируются только тема и настройки, сборки и моды не передаются",
+        )
+    current = db.query_one("SELECT * FROM user_sync WHERE user_id = %s", (uid,))
+    theme = _parse_sync_json(current.get("theme_json") if current else "{}")
+    settings = _parse_sync_json(current.get("settings_json") if current else "{}")
+    if "theme" in payload and payload["theme"] is not None:
+        theme = _clean_sync_object(payload["theme"], SYNC_THEME_KEYS, "Тема")
+    if "settings" in payload and payload["settings"] is not None:
+        settings = _clean_sync_object(payload["settings"], SYNC_SETTING_KEYS, "Настройки")
+    now = int(time.time())
+    db.execute(
+        """
+        INSERT INTO user_sync (user_id, theme_json, settings_json, updated_at)
+        VALUES (%s, %s, %s, %s)
+        ON CONFLICT (user_id) DO UPDATE SET
+            theme_json = EXCLUDED.theme_json,
+            settings_json = EXCLUDED.settings_json,
+            updated_at = EXCLUDED.updated_at
+        """,
+        (
+            uid,
+            json.dumps(theme, ensure_ascii=False, separators=(",", ":")),
+            json.dumps(settings, ensure_ascii=False, separators=(",", ":")),
+            now,
+        ),
+    )
+    return {"theme": theme, "settings": settings, "updated_at": now}
+
+
+BUILD_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+def _normalize_build_code(code: str) -> str:
+    return code.strip().upper()
+
+
+def _new_build_code() -> str:
+    return "".join(secrets.choice(BUILD_CODE_ALPHABET) for _ in range(7))
+
+
+@app.post("/builds/share", status_code=201)
+def share_build(
+    body: BuildShareBody,
+    user: dict[str, Any] = Depends(current_user),
+) -> dict[str, Any]:
+    uid = int(user["id"])
+    name = body.name.strip()[:80]
+    if not name:
+        raise HTTPException(status_code=400, detail="Укажите название сборки")
+    raw = json.dumps(body.build, ensure_ascii=False, separators=(",", ":"))
+    if len(raw.encode("utf-8")) > 512 * 1024:
+        raise HTTPException(status_code=400, detail="Сборка слишком большая для общего кода")
+    code = ""
+    for _ in range(8):
+        candidate = _new_build_code()
+        if not db.query_one("SELECT id FROM shared_builds WHERE code = %s", (candidate,)):
+            code = candidate
+            break
+    if not code:
+        raise HTTPException(status_code=503, detail="Не удалось создать код, попробуйте снова")
+    now = int(time.time())
+    db.execute(
+        """
+        INSERT INTO shared_builds
+            (code, owner_id, owner_name, name, mc_version, loader, payload_json, created_at)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+        """,
+        (
+            code,
+            uid,
+            user["username"],
+            name,
+            body.mc_version.strip()[:40],
+            body.loader.strip()[:24],
+            raw,
+            now,
+        ),
+    )
+    return {
+        "code": code,
+        "url": f"{settings.public_base_url}/build.html?code={code}",
+        "uses": 0,
+        "created_at": now,
+    }
+
+
+@app.get("/builds/{code}")
+def get_shared_build(code: str) -> dict[str, Any]:
+    norm = _normalize_build_code(code)
+    if not re.fullmatch(r"[A-Z0-9]{4,16}", norm):
+        raise HTTPException(status_code=404, detail="Код сборки не найден")
+    row = db.query_one("SELECT * FROM shared_builds WHERE code = %s", (norm,))
+    if not row:
+        raise HTTPException(status_code=404, detail="Код сборки не найден")
+    db.execute("UPDATE shared_builds SET uses = uses + 1 WHERE id = %s", (row["id"],))
+    try:
+        build = json.loads(row.get("payload_json") or "{}")
+    except Exception:
+        build = {}
+    return {
+        "code": row["code"],
+        "name": row["name"],
+        "mc_version": row["mc_version"],
+        "loader": row["loader"],
+        "owner_name": row["owner_name"],
+        "is_owner": row["owner_name"].lower() == "m1lwh",
+        "build": build,
+        "uses": int(row.get("uses") or 0) + 1,
+        "created_at": int(row.get("created_at") or 0),
+    }
+
+
+@app.get("/me/builds")
+def my_shared_builds(user: dict[str, Any] = Depends(current_user)) -> dict[str, Any]:
+    rows = db.query_all(
+        "SELECT code, name, mc_version, loader, uses, created_at FROM shared_builds WHERE owner_id = %s ORDER BY created_at DESC LIMIT 50",
+        (int(user["id"]),),
+    )
+    return {"builds": rows}
+
+
+@app.delete("/builds/{code}")
+def delete_shared_build(code: str, user: dict[str, Any] = Depends(current_user)) -> dict[str, Any]:
+    norm = _normalize_build_code(code)
+    deleted = db.execute(
+        "DELETE FROM shared_builds WHERE code = %s AND owner_id = %s",
+        (norm, int(user["id"])),
+    )
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Сборка не найдена")
+    return {"ok": True}
+
+
 async def _upload_profile_media(
     file: UploadFile,
     kind: str,
@@ -844,6 +1190,7 @@ def public_profile(
         "username": row["username"],
         "uuid": row["uuid"],
         "is_admin": _is_admin_user(row),
+        "is_owner": _is_owner_user(row),
         "profile_visibility": visibility,
         "is_self": is_self,
         "is_friend": is_friend,
@@ -1228,6 +1575,148 @@ def delete_friend(friend_id: int, user: dict[str, Any] = Depends(current_user)) 
         )
     if not deleted:
         raise HTTPException(status_code=404, detail="Запись дружбы не найдена")
+    return {"ok": True}
+
+
+@app.post("/servers/invites", status_code=201)
+def create_server_invite(
+    body: ServerInviteBody,
+    user: dict[str, Any] = Depends(current_user),
+) -> dict[str, Any]:
+    uid = int(user["id"])
+    target = None
+    if body.friend_id is not None:
+        target = db.query_one("SELECT * FROM users WHERE id = %s", (int(body.friend_id),))
+    elif body.username:
+        target = db.query_one(
+            "SELECT * FROM users WHERE username_lower = %s",
+            (body.username.strip().lower(),),
+        )
+    if not target:
+        raise HTTPException(status_code=404, detail="Друг не найден")
+    tid = int(target["id"])
+    if tid == uid:
+        raise HTTPException(status_code=400, detail="Нельзя отправить приглашение себе")
+    row = _friendship_row(uid, tid)
+    if not row or row.get("status") != "accepted":
+        raise HTTPException(status_code=403, detail="Приглашать серверы можно только друзьям")
+    ok, clean_host, clean_port, clean_ver, clean_name = validate_public_server(
+        body.host, body.port, body.mc_version, body.name
+    )
+    if not ok or clean_host is None or clean_port is None:
+        raise HTTPException(status_code=400, detail="Недопустимый адрес сервера")
+    now = int(time.time())
+    existing = db.query_one(
+        """
+        SELECT id FROM server_invites
+        WHERE sender_id = %s AND target_id = %s AND host = %s AND port = %s AND created_at > %s
+        """,
+        (uid, tid, clean_host, clean_port, now - 3600),
+    )
+    if existing:
+        db.execute(
+            "UPDATE server_invites SET name = %s, mc_version = %s, created_at = %s WHERE id = %s",
+            (clean_name or clean_host, clean_ver or "", now, existing["id"]),
+        )
+        invite_id = int(existing["id"])
+    else:
+        db.execute(
+            """
+            INSERT INTO server_invites
+                (sender_id, target_id, host, port, name, mc_version, created_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
+            """,
+            (uid, tid, clean_host, clean_port, clean_name or clean_host, clean_ver or "", now),
+        )
+        created = db.query_one(
+            "SELECT id FROM server_invites WHERE sender_id = %s AND target_id = %s ORDER BY id DESC LIMIT 1",
+            (uid, tid),
+        )
+        invite_id = int(created["id"]) if created else 0
+    return {
+        "ok": True,
+        "id": invite_id,
+        "target_username": target["username"],
+        "host": clean_host,
+        "port": clean_port,
+        "name": clean_name or clean_host,
+        "mc_version": clean_ver or "",
+    }
+
+
+@app.get("/servers/invites")
+def list_server_invites(user: dict[str, Any] = Depends(current_user)) -> dict[str, Any]:
+    uid = int(user["id"])
+    incoming_rows = db.query_all(
+        """
+        SELECT i.*, u.uuid AS sender_uuid, u.username AS sender_username,
+               u.skin_key, u.skin_version, u.username_lower AS sender_lower
+        FROM server_invites i
+        JOIN users u ON u.id = i.sender_id
+        WHERE i.target_id = %s
+        ORDER BY i.created_at DESC
+        LIMIT 50
+        """,
+        (uid,),
+    )
+    outgoing_rows = db.query_all(
+        """
+        SELECT i.*, u.uuid AS target_uuid, u.username AS target_username
+        FROM server_invites i
+        JOIN users u ON u.id = i.target_id
+        WHERE i.sender_id = %s
+        ORDER BY i.created_at DESC
+        LIMIT 50
+        """,
+        (uid,),
+    )
+
+    def incoming(row: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "sender_id": row["sender_id"],
+            "sender_username": row["sender_username"],
+            "sender_uuid": row["sender_uuid"],
+            "sender_skin_url": storage.public_url(row.get("skin_key"), int(row.get("skin_version") or 0)),
+            "sender_is_owner": row.get("sender_lower") == "m1lwh",
+            "host": row["host"],
+            "port": int(row["port"]),
+            "name": row["name"],
+            "mc_version": row.get("mc_version") or "",
+            "created_at": row["created_at"],
+        }
+
+    def outgoing(row: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "target_id": row["target_id"],
+            "target_username": row["target_username"],
+            "target_uuid": row["target_uuid"],
+            "host": row["host"],
+            "port": int(row["port"]),
+            "name": row["name"],
+            "mc_version": row.get("mc_version") or "",
+            "created_at": row["created_at"],
+        }
+
+    return {
+        "incoming": [incoming(r) for r in incoming_rows],
+        "outgoing": [outgoing(r) for r in outgoing_rows],
+    }
+
+
+@app.delete("/servers/invites/{invite_id}")
+def delete_server_invite(
+    invite_id: int,
+    user: dict[str, Any] = Depends(current_user),
+) -> dict[str, Any]:
+    uid = int(user["id"])
+    deleted = db.execute(
+        "DELETE FROM server_invites WHERE id = %s AND (target_id = %s OR sender_id = %s)",
+        (invite_id, uid, uid),
+    )
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Приглашение не найдено")
     return {"ok": True}
 
 

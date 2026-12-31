@@ -32,6 +32,7 @@ _EXTRA_USER_COLUMNS = [
     ("cover_pending_at", "INTEGER"),
     ("token_version", "INTEGER NOT NULL DEFAULT 0"),
     ("cape_gif", "BYTEA"),
+    ("playtime_secs", "BIGINT NOT NULL DEFAULT 0"),
 ]
 
 
@@ -133,6 +134,7 @@ class Database:
                 cover_version INTEGER NOT NULL DEFAULT 0,
                 cover_pending_at INTEGER,
                 token_version INTEGER NOT NULL DEFAULT 0,
+                playtime_secs BIGINT NOT NULL DEFAULT 0,
                 created_at INTEGER NOT NULL
             )
             """.replace("BYTEA", "BYTEA" if self.is_postgres else "BLOB"),
@@ -177,11 +179,48 @@ class Database:
                 value TEXT NOT NULL
             )
             """,
+            """
+            CREATE TABLE IF NOT EXISTS user_sync (
+                user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                theme_json TEXT NOT NULL DEFAULT '{}',
+                settings_json TEXT NOT NULL DEFAULT '{}',
+                updated_at INTEGER NOT NULL
+            )
+            """,
+            f"""
+            CREATE TABLE IF NOT EXISTS shared_builds (
+                id {id_col},
+                code TEXT NOT NULL UNIQUE,
+                owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                owner_name TEXT NOT NULL,
+                name TEXT NOT NULL,
+                mc_version TEXT NOT NULL DEFAULT '',
+                loader TEXT NOT NULL DEFAULT '',
+                payload_json TEXT NOT NULL,
+                uses INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL
+            )
+            """,
+            f"""
+            CREATE TABLE IF NOT EXISTS server_invites (
+                id {id_col},
+                sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                target_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                host TEXT NOT NULL,
+                port INTEGER NOT NULL,
+                name TEXT NOT NULL DEFAULT '',
+                mc_version TEXT NOT NULL DEFAULT '',
+                created_at INTEGER NOT NULL
+            )
+            """,
             "CREATE INDEX IF NOT EXISTS idx_refresh_user ON refresh_tokens(user_id)",
             "CREATE INDEX IF NOT EXISTS idx_refresh_family ON refresh_tokens(family_id)",
             "CREATE INDEX IF NOT EXISTS idx_friends_req ON friendships(requester_id)",
             "CREATE INDEX IF NOT EXISTS idx_friends_tgt ON friendships(target_id)",
             "CREATE INDEX IF NOT EXISTS idx_payments_user ON payments(user_id)",
+            "CREATE INDEX IF NOT EXISTS idx_shared_builds_code ON shared_builds(code)",
+            "CREATE INDEX IF NOT EXISTS idx_shared_builds_owner ON shared_builds(owner_id)",
+            "CREATE INDEX IF NOT EXISTS idx_server_invites_target ON server_invites(target_id)",
         ]
         with self.connect() as conn:
             for stmt in statements:

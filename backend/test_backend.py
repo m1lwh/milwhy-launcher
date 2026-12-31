@@ -15,7 +15,7 @@ os.environ["JWT_SECRET"] = "test-secret-0123456789abcdef0123456789abcdef01234567
 os.environ["COOKIE_SECURE"] = "false"
 
 from fastapi.testclient import TestClient
-from app.main import app
+from app.main import app, _build_achievements
 from app.skins import current_animated_cape_frame, validate_and_sanitize_animated_cape
 
 
@@ -93,6 +93,8 @@ def main() -> None:
         radm = client.post("/auth/register", json={"username": "m1lwh", "password": "AdminPass123"})
         assert radm.status_code == 201, radm.text
         assert radm.json()["user"]["is_admin"] is True
+        assert radm.json()["user"]["is_owner"] is True, radm.text
+        assert alice["user"]["is_owner"] is False, alice
         tadmin = radm.json()["access_token"]
 
         rr = client.post("/auth/refresh", json={"refresh_token": rfa})
@@ -296,6 +298,90 @@ def main() -> None:
         assert client.get(gif_path).status_code == 404
         assert client.get(gif_path, headers=auth(ta)).status_code == 200
 
+        # Achievements, playtime, and settings-only cloud sync.
+        r_ach = client.get("/me/achievements", headers=auth(ta))
+        assert r_ach.status_code == 200, r_ach.text
+        ach = r_ach.json()
+        assert ach["total"] >= 10 and ach["unlocked_count"] == 0 and ach["is_owner"] is False, ach
+        r_owner_ach = client.get("/me/achievements", headers=auth(tadmin))
+        assert r_owner_ach.status_code == 200 and r_owner_ach.json()["is_owner"] is True
+        r_pt = client.post("/me/playtime", headers=auth(ta), json={"playtime_secs": 400000})
+        assert r_pt.status_code == 200, r_pt.text
+        pt = r_pt.json()
+        assert pt["playtime_secs"] == 400000, pt
+        unlocked_titles = {a["title"] for a in pt["achievements"] if a["unlocked"]}
+        assert "100 часов в игре" in unlocked_titles, unlocked_titles
+        assert "500 часов в игре" not in unlocked_titles, unlocked_titles
+        assert "1 год с нами!" not in unlocked_titles, unlocked_titles
+        r_pt_lower = client.post("/me/playtime", headers=auth(ta), json={"playtime_secs": 100})
+        assert r_pt_lower.status_code == 200 and r_pt_lower.json()["playtime_secs"] == 400000
+        base_time = 1_600_000_000
+        aged = _build_achievements(base_time, 3_600_000, now=base_time + 5 * 365 * 86400 + 10)
+        aged_titles = {a["title"] for a in aged if a["unlocked"]}
+        assert "1 год с нами!" in aged_titles and "5 лет с нами!" in aged_titles, aged_titles
+        assert "1000 часов в игре" in aged_titles, aged_titles
+        pub_ach = client.get("/users/Alice_01/achievements")
+        assert pub_ach.status_code == 403, pub_ach.text
+        assert client.get("/users/Alice_01/achievements", headers=auth(ta)).status_code == 200
+
+        r_sync_empty = client.get("/me/sync", headers=auth(ta))
+        assert r_sync_empty.status_code == 200 and r_sync_empty.json()["theme"] == {}, r_sync_empty.text
+        r_sync = client.put(
+            "/me/sync",
+            headers=auth(ta),
+            json={
+                "theme": {"theme": "cyber_violet", "custom_theme": {"enabled": True, "accent": [1, 2, 3]}},
+                "settings": {"language": "ru", "memory_mb": 4096, "builds": ["secret-build"]},
+            },
+        )
+        assert r_sync.status_code == 200, r_sync.text
+        sync_data = r_sync.json()
+        assert sync_data["theme"]["theme"] == "cyber_violet", sync_data
+        assert sync_data["settings"]["memory_mb"] == 4096, sync_data
+        assert "builds" not in sync_data["settings"], sync_data
+        r_sync_get = client.get("/me/sync", headers=auth(ta))
+        assert r_sync_get.json()["settings"]["language"] == "ru", r_sync_get.text
+        r_sync_bad = client.put(
+            "/me/sync", headers=auth(ta), json={"builds": [{"name": "x"}]}
+        )
+        assert r_sync_bad.status_code == 400, r_sync_bad.text
+        r_sync_big = client.put(
+            "/me/sync", headers=auth(ta), json={"settings": {"custom_jvm_args": "x" * 30000}}
+        )
+        assert r_sync_big.status_code == 400, r_sync_big.text
+
+        # Short-code build sharing.
+        payload = {
+            "format": "milwhy-build-v1",
+            "mc_version": "1.21.4",
+            "loader": "fabric",
+            "files": [{"path": "mods/sodium.jar", "url": "https://example.invalid/s.jar"}],
+        }
+        r_share = client.post(
+            "/builds/share",
+            headers=auth(ta),
+            json={"name": "My Build", "mc_version": "1.21.4", "loader": "fabric", "build": payload},
+        )
+        assert r_share.status_code == 201, r_share.text
+        code = r_share.json()["code"]
+        assert len(code) == 7, code
+        r_shared1 = client.get(f"/builds/{code.lower()}")
+        assert r_shared1.status_code == 200, r_shared1.text
+        shared = r_shared1.json()
+        assert shared["name"] == "My Build" and shared["uses"] == 1, shared
+        assert shared["build"]["files"][0]["path"] == "mods/sodium.jar", shared
+        assert client.get(f"/builds/{code}").json()["uses"] == 2
+        assert client.get("/builds/ZZZZZZZ").status_code == 404
+        assert client.post("/builds/share", json={"name": "x", "build": {}}).status_code == 401
+        r_share_big = client.post(
+            "/builds/share",
+            headers=auth(ta),
+            json={"name": "Too Big", "build": {"blob": "x" * 600000}},
+        )
+        assert r_share_big.status_code in (400, 422), r_share_big.text
+        r_my_builds = client.get("/me/builds", headers=auth(ta))
+        assert any(b["code"] == code for b in r_my_builds.json()["builds"]), r_my_builds.text
+
         r_fr = client.post(
             "/friends/request",
             headers=auth(ta),
@@ -415,6 +501,40 @@ def main() -> None:
                 raise AssertionError("old token websocket should be rejected")
         except Exception as exc:
             assert "old token websocket" not in str(exc)
+
+        # Friend server invites.
+        r_inv_bad = client.post(
+            "/servers/invites",
+            headers=auth(ta),
+            json={"username": "Carol_03", "host": "play.hypixel.net", "port": 25565},
+        )
+        assert r_inv_bad.status_code == 403, r_inv_bad.text
+        r_inv = client.post(
+            "/servers/invites",
+            headers=auth(ta),
+            json={
+                "username": "Bob_02",
+                "host": "play.hypixel.net",
+                "port": 25565,
+                "name": "Hypixel",
+                "mc_version": "1.21.4",
+            },
+        )
+        assert r_inv.status_code == 201, r_inv.text
+        inv_id = r_inv.json()["id"]
+        r_inv_list = client.get("/servers/invites", headers=auth(tb))
+        assert r_inv_list.status_code == 200, r_inv_list.text
+        incoming_inv = r_inv_list.json()["incoming"]
+        assert len(incoming_inv) == 1 and incoming_inv[0]["host"] == "play.hypixel.net", incoming_inv
+        assert incoming_inv[0]["sender_username"] == "Alice_01", incoming_inv
+        r_inv_priv = client.post(
+            "/servers/invites",
+            headers=auth(ta),
+            json={"username": "Bob_02", "host": "192.168.1.5", "port": 25565},
+        )
+        assert r_inv_priv.status_code == 400, r_inv_priv.text
+        assert client.delete(f"/servers/invites/{inv_id}", headers=auth(tc)).status_code == 404
+        assert client.delete(f"/servers/invites/{inv_id}", headers=auth(tb)).status_code == 200
 
         fid = r_fl_a.json()["friends"][0]["id"]
         r_del = client.delete(f"/friends/{fid}", headers=auth(ta))

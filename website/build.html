@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="basalt">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Сборка по коду / Milwhy Launcher</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://milwhy.lol https://milwhy-launcher-api.onrender.com; connect-src 'self' https://milwhy.lol https://milwhy-launcher-api.onrender.com http://127.0.0.1:8000;">
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Unbounded:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/main.css?v=012">
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a href="index.html" class="brand">
+        <img src="assets/mark.svg" alt="Milwhy" width="24" height="24">
+        <span>Milwhy</span>
+      </a>
+      <nav class="nav" id="site-nav" aria-label="Навигация">
+        <a href="index.html">Главная</a>
+        <a href="account.html">Аккаунт</a>
+        <a href="profile.html">Профили</a>
+        <a href="build.html" class="active">Сборки</a>
+        <a href="offer.html">Оферта</a>
+        <a href="privacy.html">Данные</a>
+      </nav>
+      <div class="topbar-actions">
+        <button type="button" class="btn btn-sm btn-ghost mono" id="site-theme-toggle">ПЕРГАМЕНТ</button>
+        <button type="button" class="menu-toggle" id="menu-toggle">МЕНЮ</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="doc-hero">
+      <div class="container">
+        <div class="eyebrow">
+          <span class="eyebrow-sq" aria-hidden="true"></span>
+          <span>Общие сборки</span>
+        </div>
+        <h1 class="display section-title" style="margin-top:14px;">Сборка по короткому коду</h1>
+        <p class="hero-lead">
+          Откройте ссылку или введите код в лаунчере: раздел «Сборки», кнопка «Поделиться», затем «Установить по коду». Лаунчер скачает актуальные версии модов и конфиги.
+        </p>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div id="build-notice" class="notice-bar" style="display:none;" role="status"></div>
+        <div id="build-empty" class="split-pane build-empty">
+          <h2 class="display pane-title">Нужен код сборки</h2>
+          <p class="muted-note">Откройте ссылку вида <span class="mono">build.html?code=XXXXXXX</span> или вставьте код в поле ниже.</p>
+          <form id="build-code-form" class="profile-search">
+            <input id="build-code-input" type="text" maxlength="16" placeholder="Код сборки" aria-label="Код сборки" autocomplete="off" required>
+            <button type="submit" class="btn btn-primary">Открыть сборку</button>
+          </form>
+        </div>
+        <div id="build-card" class="split-pane build-card" style="display:none;">
+          <div class="build-card-head">
+            <div>
+              <div class="build-tags" id="build-tags"></div>
+              <h2 class="display pane-title" id="build-name">-</h2>
+              <p class="muted-note" id="build-owner"></p>
+            </div>
+            <div class="build-code-box">
+              <span class="build-code-label">Код сборки</span>
+              <strong class="mono" id="build-code">-</strong>
+            </div>
+          </div>
+          <p class="build-summary" id="build-summary"></p>
+          <div class="build-meta" id="build-meta"></div>
+          <div class="build-actions">
+            <button type="button" class="btn btn-primary" id="build-copy-code">Скопировать код</button>
+            <button type="button" class="btn" id="build-copy-link">Скопировать ссылку</button>
+            <a class="btn" href="index.html">Скачать лаунчер</a>
+          </div>
+          <p class="build-hint muted-note">Импорт выполняется в лаунчере. Миры и личные настройки в общий код не входят.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-bottom" style="padding-top:0;">
+      <span>Milwhy Launcher · m1lwh · 2026</span>
+      <span><a href="index.html">Главная</a> · <a href="profile.html">Профили</a></span>
+    </div>
+  </footer>
+
+  <script src="js/config.js?v=domain-1"></script>
+  <script src="js/main.js?v=012"></script>
+  <script src="js/build.js?v=share-1"></script>
+</body>
+</html>
