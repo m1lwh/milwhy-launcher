@@ -41,14 +41,19 @@ class Settings:
         )
 
         raw_origins = os.getenv(
-            "CORS_ORIGINS", "https://m1lwh.github.io,http://127.0.0.1:4173"
+            "CORS_ORIGINS",
+            "https://milwhy.lol,https://www.milwhy.lol,"
+            "https://milwhy-launcher-api.onrender.com,https://m1lwh.github.io,"
+            "http://127.0.0.1:4173",
         )
         self.cors_origins: list[str] = [
             o.strip().rstrip("/") for o in raw_origins.split(",") if o.strip() and o.strip() != "*"
         ]
         if os.getenv("PUBLIC_BASE_URL") and self.public_origin and self.public_origin not in self.cors_origins:
             self.cors_origins.append(self.public_origin)
-
+        for origin in ("https://milwhy.lol", "https://www.milwhy.lol"):
+            if origin not in self.cors_origins:
+                self.cors_origins.append(origin)
 
         self.cookie_secure: bool = _env_bool("COOKIE_SECURE", True)
         self.cookie_samesite: str = os.getenv("COOKIE_SAMESITE", "lax").strip().lower()
@@ -67,6 +72,11 @@ class Settings:
         ).resolve()
 
         self.admin_username: str = os.getenv("ADMIN_USERNAME", "m1lwh").strip().lower()
+
+        self.donation_alerts_token: str = os.getenv("DONATION_ALERTS_TOKEN", "").strip()
+        self.donation_alerts_cache_sec: int = max(
+            15, int(os.getenv("DONATION_ALERTS_CACHE_SEC", "60"))
+        )
 
 
 settings = Settings()

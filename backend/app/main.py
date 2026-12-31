@@ -1,9 +1,13 @@
+import asyncio
 import base64
 import json
+import logging
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
+
+import httpx
 
 from fastapi import (
     Depends,
@@ -340,6 +344,127 @@ def health() -> dict[str, Any]:
         "storage": storage.backend_name,
         "timestamp": int(time.time()),
     }
+
+
+_donations_cache: dict[str, Any] = {"at": 0.0, "items": []}
+
+
+def _clean_donation_text(value: Any, limit: int) -> str:
+    text = str(value or "").replace("\r", " ").replace("\n", " ").strip()
+    return text[:limit]
+
+
+def _map_donations(rows: Any) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    if not isinstance(rows, list):
+        return items
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        alert_type = row.get("alert_type")
+        if alert_type is not None:
+            try:
+                is_donation = int(alert_type) == 1
+            except (TypeError, ValueError):
+                is_donation = False
+        else:
+            is_donation = str(row.get("name") or "donation") == "donation"
+        if not is_donation:
+            continue
+        try:
+            amount = float(row.get("amount") or row.get("amount_main") or 0)
+        except (TypeError, ValueError):
+            amount = 0.0
+        if amount <= 0:
+            continue
+        items.append(
+            {
+                "id": row.get("id"),
+                "username": _clean_donation_text(row.get("username") or row.get("user_name"), 40) or "Аноним",
+                "message": _clean_donation_text(row.get("message"), 180),
+                "amount": amount,
+                "currency": _clean_donation_text(row.get("currency"), 8).upper() or "RUB",
+                "created_at": _clean_donation_text(
+                    row.get("date_created") or row.get("created_at"), 32
+                ),
+            }
+        )
+        if len(items) >= 4:
+            break
+    return items
+
+
+logger = logging.getLogger("milwhy.donations")
+
+
+async def _fetch_donations() -> list[dict[str, Any]] | None:
+    token = settings.donation_alerts_token
+    if not token:
+        return []
+    headers = {"User-Agent": "MilwhySite/1.0 (+https://milwhy.lol)"}
+    attempts = 3
+    for attempt in range(attempts):
+        try:
+            async with httpx.AsyncClient(timeout=15.0, follow_redirects=True, headers=headers) as client:
+                response = await client.get(
+                    "https://www.donationalerts.com/api/getwidgetdata", params={"token": token}
+                )
+                if response.status_code != 200:
+                    logger.warning(
+                        "DonationAlerts returned HTTP %s on attempt %s/%s",
+                        response.status_code,
+                        attempt + 1,
+                        attempts,
+                    )
+                    if attempt + 1 < attempts:
+                        await asyncio.sleep(0.6)
+                        continue
+                    return None
+                body = response.text.strip()
+                while body.startswith("(") and body.endswith(")"):
+                    body = body[1:-1].strip()
+                payload = json.loads(body)
+                if not isinstance(payload, dict):
+                    logger.warning("DonationAlerts returned a non-object payload")
+                    return None
+                return _map_donations(payload.get("alerts"))
+        except Exception as exc:
+            logger.warning(
+                "DonationAlerts request failed on attempt %s/%s: %s",
+                attempt + 1,
+                attempts,
+                type(exc).__name__,
+            )
+            if attempt + 1 < attempts:
+                await asyncio.sleep(0.6)
+    return None
+
+
+@app.get("/donations/recent")
+async def donations_recent() -> JSONResponse:
+    if not settings.donation_alerts_token:
+        return JSONResponse(
+            {"enabled": False, "items": [], "error": False},
+            headers={"Cache-Control": "public, max-age=30"},
+        )
+    now = time.time()
+    if now - float(_donations_cache["at"]) < settings.donation_alerts_cache_sec:
+        return JSONResponse(
+            {"enabled": True, "items": _donations_cache["items"], "error": False},
+            headers={"Cache-Control": "public, max-age=30"},
+        )
+    fresh = await _fetch_donations()
+    if fresh is None:
+        return JSONResponse(
+            {"enabled": True, "items": _donations_cache["items"], "error": True},
+            headers={"Cache-Control": "no-store"},
+        )
+    _donations_cache["at"] = now
+    _donations_cache["items"] = fresh
+    return JSONResponse(
+        {"enabled": True, "items": fresh, "error": False},
+        headers={"Cache-Control": "public, max-age=30"},
+    )
 
 
 @app.post("/auth/register", status_code=201)

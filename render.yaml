@@ -13,10 +13,12 @@ services:
       - key: DATABASE_URL
         sync: false
       - key: CORS_ORIGINS
-        value: https://m1lwh.github.io,https://milwhy-launcher-api.onrender.com
+        value: https://milwhy.lol,https://www.milwhy.lol,https://milwhy-launcher-api.onrender.com,https://m1lwh.github.io
       - key: PUBLIC_BASE_URL
-        value: https://milwhy-launcher-api.onrender.com
+        value: https://milwhy.lol
       - key: COOKIE_SECURE
         value: "true"
       - key: COOKIE_SAMESITE
         value: "lax"
+      - key: DONATION_ALERTS_TOKEN
+        sync: false

@@ -490,6 +490,11 @@ def main() -> None:
             {"id": alice_uuid, "name": "Alice_01"}
         ], r_lookup.text
 
+        r_donations = client.get("/donations/recent")
+        assert r_donations.status_code == 200, r_donations.text
+        don_payload = r_donations.json()
+        assert don_payload["enabled"] is False and don_payload["items"] == [], don_payload
+
         print("ALL_BACKEND_TESTS_PASSED")
 
 
