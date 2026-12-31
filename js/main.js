@@ -114,23 +114,23 @@
       id: "home",
       tab: "Главная",
       file: "assets/shots/home.png",
-      tag: "ЭКРАН 01 / 04",
+      tag: "ЭКРАН 01 / 06",
       title: "Главный экран и сборки",
-      desc: "Активная сборка с быстрым переходом к настройкам, общее время в игре по всем профилям, счётчики сборок и ОЗУ, компактный сайдбар и быстрый запуск."
+      desc: "Активная сборка с быстрым переходом к настройкам, общее время в игре по всем профилям, счётчики сборок и ОЗУ, папки сборок, компактный сайдбар и быстрый запуск."
     },
     {
       id: "builds",
       tab: "Сборки",
       file: "assets/shots/builds.png",
-      tag: "ЭКРАН 02 / 04",
+      tag: "ЭКРАН 02 / 06",
       title: "Изолированные сборки",
-      desc: "Каждая сборка хранит свои моды, логи, скриншоты и параметры Java. Для ванильных сборок лишние кнопки модов скрыты, а удаление сборки запрашивает подтверждение."
+      desc: "Каждая сборка хранит свои моды, логи, скриншоты и параметры Java. Папки собирают версии по группам, а удаление сборки запрашивает подтверждение."
     },
     {
       id: "install",
       tab: "Установить",
       file: "assets/shots/install.png",
-      tag: "ЭКРАН 03 / 04",
+      tag: "ЭКРАН 03 / 06",
       title: "Все версии и загрузчики",
       desc: "Отдельные вкладки Vanilla, Fabric, Forge, NeoForge, Quilt и OptiFine с фильтрами релизов, снапшотов, Beta и Alpha. Показываются совместимые пары без лишних ошибок."
     },
@@ -138,9 +138,25 @@
       id: "accounts",
       tab: "Аккаунты",
       file: "assets/shots/accounts.png",
-      tag: "ЭКРАН 04 / 04",
-      title: "Аккаунты и друзья",
-      desc: "Поддержка оффлайн-профилей, Ely.by (OAuth2 PKCE S256), Microsoft и аккаунтов Milwhy Launcher со вкладкой друзей, заявками и автоподключением к публичным серверам."
+      tag: "ЭКРАН 04 / 06",
+      title: "Аккаунты и профили",
+      desc: "Оффлайн-профили, Ely.by (OAuth2 PKCE S256) и аккаунты Milwhy Launcher с аватарками, статусами, скинами, плащами и 3D-предпросмотром."
+    },
+    {
+      id: "friends",
+      tab: "Друзья",
+      file: "assets/shots/friends.png",
+      tag: "ЭКРАН 05 / 06",
+      title: "Друзья и совместная игра",
+      desc: "Список друзей с онлайн-статусами, заявками и отображением сервера. Если друг запустил игру, кнопка подключения становится активной."
+    },
+    {
+      id: "themes",
+      tab: "Темы",
+      file: "assets/shots/themes.png",
+      tag: "ЭКРАН 06 / 06",
+      title: "Темы и своя палитра",
+      desc: "OLED Чёрная по умолчанию, ещё пять готовых тем и редактор собственной палитры с градиентом, скруглениями и переливом цвета."
     }
   ];
 
@@ -415,6 +431,93 @@
       renderAdvisor();
     });
   }
+
+  (function setupDonations() {
+    var list = document.getElementById("donations-list");
+    if (!list || window.MILWHY_REDIRECTING) return;
+    var base = (window.MILWHY_API_CONFIG && window.MILWHY_API_CONFIG.baseUrl) || "";
+
+    function addLine(cls, text) {
+      var row = document.createElement("div");
+      row.className = cls;
+      row.textContent = text;
+      list.appendChild(row);
+    }
+
+    function showEmpty(text) {
+      list.textContent = "";
+      addLine("support-empty", text);
+    }
+
+    function formatAmount(amount, currency) {
+      var value = Number(amount);
+      if (!isFinite(value)) value = 0;
+      var text;
+      try {
+        text = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(value);
+      } catch (e) {
+        text = String(value);
+      }
+      return text + " " + (currency || "RUB");
+    }
+
+    function formatDate(value) {
+      var raw = String(value || "").trim();
+      var m = raw.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+      return m ? m[3] + "." + m[2] + " " + m[4] + ":" + m[5] : raw;
+    }
+
+    function renderItems(items) {
+      list.textContent = "";
+      var shown = 0;
+      items.forEach(function (item) {
+        if (!item || shown >= 3) return;
+        var row = document.createElement("div");
+        row.className = "donation-row";
+
+        var name = document.createElement("div");
+        name.className = "donation-name";
+        name.textContent = String(item.username || "Аноним");
+
+        var amount = document.createElement("div");
+        amount.className = "donation-amount";
+        amount.textContent = formatAmount(item.amount, item.currency);
+
+        var message = document.createElement("div");
+        message.className = "donation-message";
+        message.textContent = String(item.message || "Без сообщения");
+
+        var date = document.createElement("div");
+        date.className = "donation-date";
+        date.textContent = formatDate(item.created_at);
+
+        row.appendChild(name);
+        row.appendChild(amount);
+        row.appendChild(message);
+        row.appendChild(date);
+        list.appendChild(row);
+        shown += 1;
+      });
+      if (!shown) showEmpty("Пока нет донатов. Поддержите проект первым.");
+    }
+
+    fetch(base + "/donations/recent", { headers: { Accept: "application/json" }, cache: "no-store" })
+      .then(function (res) {
+        if (!res.ok) throw new Error("donations request failed");
+        return res.json();
+      })
+      .then(function (data) {
+        if (data && data.error) {
+          showEmpty("Донаты временно недоступны.");
+          return;
+        }
+        var items = data && Array.isArray(data.items) ? data.items : [];
+        renderItems(items);
+      })
+      .catch(function () {
+        showEmpty("Донаты временно недоступны.");
+      });
+  })();
 
   document.addEventListener("keydown", function (e) {
     if (e.key === "Escape") {

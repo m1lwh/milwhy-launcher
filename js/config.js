@@ -1,14 +1,27 @@
 (function () {
-  var apiOrigin = "https://milwhy-launcher-api.onrender.com";
-  if (location.hostname === "m1lwh.github.io") {
-    var path = location.pathname.replace(/^\/milwhy-launcher(?=\/|$)/, "") || "/";
-    window.MILWHY_API_CONFIG = { baseUrl: apiOrigin };
+  var canonicalOrigin = "https://milwhy.lol";
+  var host = location.hostname.toLowerCase();
+  var isLocal = host === "127.0.0.1" || host === "localhost";
+  var legacyHosts = {
+    "m1lwh.github.io": true,
+    "milwhy-launcher-api.onrender.com": true,
+    "www.milwhy.lol": true
+  };
+  var shouldRedirect = !isLocal && (
+    Object.prototype.hasOwnProperty.call(legacyHosts, host) ||
+    (host === "milwhy.lol" && location.protocol !== "https:")
+  );
+  if (shouldRedirect) {
+    var path = location.pathname;
+    if (host === "m1lwh.github.io") {
+      path = path.replace(/^\/milwhy-launcher(?=\/|$)/, "") || "/";
+    }
+    window.MILWHY_API_CONFIG = { baseUrl: canonicalOrigin };
     window.MILWHY_REDIRECTING = true;
-    location.replace(apiOrigin + path + location.search + location.hash);
+    location.replace(canonicalOrigin + path + location.search + location.hash);
     return;
   }
 
-  var isLocal = location.hostname === "127.0.0.1" || location.hostname === "localhost";
   var localApi = null;
   if (isLocal) {
     try { localApi = localStorage.getItem("milwhy_api_url"); } catch (e) {}

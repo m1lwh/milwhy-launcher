@@ -1044,7 +1044,7 @@ input[type="checkbox"] {
   max-width: 420px;
 }
 
-.beta-card {
+.release-card {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1055,7 +1055,7 @@ input[type="checkbox"] {
   flex-wrap: wrap;
 }
 
-.beta-pill {
+.release-pill {
   display: inline-block;
   padding: 4px 10px;
   font-family: "IBM Plex Mono", monospace;
@@ -1067,37 +1067,146 @@ input[type="checkbox"] {
   color: var(--accent);
 }
 
-.beta-title {
+.release-title {
   margin-top: 16px;
   font-size: clamp(1.7rem, 3.2vw, 2.75rem);
   font-weight: 700;
   text-transform: uppercase;
 }
 
-.beta-desc {
+.release-desc {
   margin: 12px 0 0;
   font-size: 1rem;
   color: var(--ink-muted);
 }
 
-.beta-card-right {
+.release-card-right {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 12px;
 }
 
-.beta-btn {
+.release-btn {
   min-height: 54px;
   padding: 0 36px;
   font-size: 0.98rem;
 }
 
-.beta-meta {
+.release-meta {
   font-size: 0.74rem;
   color: var(--ink-muted);
   text-transform: uppercase;
   letter-spacing: 0.05em;
+}
+
+.support-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 390px);
+  gap: 0;
+  border: 1px solid var(--line-strong);
+  background-color: var(--surface);
+}
+
+.support-copy {
+  padding: 34px 36px;
+}
+
+.support-copy .section-title {
+  margin-top: 14px;
+  font-size: clamp(1.6rem, 2.8vw, 2.3rem);
+}
+
+.support-copy .section-desc {
+  margin: 12px 0 0;
+  max-width: 54ch;
+}
+
+.support-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.support-feed {
+  border-left: 1px solid var(--line);
+  background-color: var(--surface-2);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.support-feed-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.7rem;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
+}
+
+.support-feed-src {
+  color: var(--accent);
+}
+
+.support-feed-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.support-empty {
+  padding: 14px 0 4px;
+  font-size: 0.88rem;
+  color: var(--ink-muted);
+}
+
+.donation-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.donation-row:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.donation-name {
+  font-weight: 600;
+  font-size: 0.86rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.donation-amount {
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 0.82rem;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.donation-message {
+  grid-column: 1 / -1;
+  font-size: 0.82rem;
+  color: var(--ink-muted);
+  overflow-wrap: anywhere;
+}
+
+.donation-date {
+  grid-column: 1 / -1;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 0.68rem;
+  color: var(--ink-dim);
 }
 
 .kpi-strip-3 {
@@ -1276,12 +1385,18 @@ input[type="checkbox"] {
 
 @media (max-width: 1080px) {
   .hero-inner,
+  .gallery-inner,
   .gallery-stage,
   .download-grid,
   .split-2,
   .section-head,
-  .doc-layout {
+  .doc-layout,
+  .support-card {
     grid-template-columns: 1fr;
+  }
+  .support-feed {
+    border-left: none;
+    border-top: 1px solid var(--line);
   }
   .gallery-main {
     border-right: none;
@@ -1299,7 +1414,7 @@ input[type="checkbox"] {
   .kpi-strip-3 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .beta-card {
+  .release-card {
     padding: 36px 28px;
   }
   .kpi-cell {
