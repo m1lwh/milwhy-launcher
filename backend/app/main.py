@@ -84,7 +84,7 @@ async def security_headers(request: Request, call_next):
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["X-Frame-Options"] = "DENY"
     resp.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-resp.headers["Content-Security-Policy"] = (
+    resp.headers["Content-Security-Policy"] = (
         "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; "
         "script-src 'self' 'unsafe-inline' https://pagead2.googlesyndication.com "
         "https://tpc.googlesyndication.com https://www.googletagservices.com "
