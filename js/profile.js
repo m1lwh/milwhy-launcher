@@ -35,6 +35,9 @@
   var visibilityEl = $("profile-visibility");
   var relationshipEl = $("profile-relationship");
   var createdEl = $("profile-created");
+  var achievementsEl = $("profile-achievements");
+  var achSummaryEl = $("profile-achievements-summary");
+  var achGridEl = $("profile-ach-grid");
 
   function notify(msg, isError) {
     if (!noticeEl) return;
@@ -59,6 +62,69 @@
     if (data.relationship === "outgoing") return "Заявка отправлена";
     if (data.relationship === "incoming") return "Есть входящая заявка";
     return "Не в друзьях";
+  }
+
+  function fmtPlaytime(secs) {
+    var total = Math.max(0, Number(secs) || 0);
+    var hours = total / 3600;
+    if (hours >= 1) return hours.toFixed(1) + " ч";
+    return Math.round(total / 60) + " мин";
+  }
+
+  function renderAchievements(data) {
+    if (!achievementsEl || !achGridEl || !achSummaryEl) return;
+    if (!data || !Array.isArray(data.achievements) || !data.achievements.length) {
+      achievementsEl.style.display = "none";
+      return;
+    }
+    achievementsEl.style.display = "block";
+    var summary = "С нами: " + (Number(data.tenure_days) || 0) + " дн. · Наиграно: " + fmtPlaytime(data.playtime_secs) +
+      " · Открыто: " + (Number(data.unlocked_count) || 0) + " из " + (Number(data.total) || data.achievements.length);
+    achSummaryEl.textContent = summary;
+    achGridEl.textContent = "";
+    data.achievements.forEach(function (ach) {
+      var card = document.createElement("div");
+      card.className = "ach-card" + (ach.unlocked ? " unlocked" : " locked");
+      var top = document.createElement("div");
+      top.className = "ach-card-top";
+      var title = document.createElement("strong");
+      title.className = "ach-title";
+      title.textContent = ach.title || "";
+      var state = document.createElement("span");
+      state.className = "ach-state";
+      state.textContent = ach.unlocked ? "Получено" : Math.round((Number(ach.progress) || 0) * 100) + "%";
+      top.appendChild(title);
+      top.appendChild(state);
+      var desc = document.createElement("p");
+      desc.className = "ach-desc";
+      desc.textContent = ach.description || "";
+      var bar = document.createElement("div");
+      bar.className = "ach-bar";
+      var fill = document.createElement("span");
+      var pct = Math.max(0, Math.min(100, Math.round((Number(ach.progress) || 0) * 100)));
+      fill.style.width = pct + "%";
+      bar.appendChild(fill);
+      card.appendChild(top);
+      card.appendChild(desc);
+      card.appendChild(bar);
+      achGridEl.appendChild(card);
+    });
+  }
+
+  async function loadAchievements(username) {
+    if (!achievementsEl) return;
+    achievementsEl.style.display = "none";
+    try {
+      var res = await fetch(API + "/users/" + encodeURIComponent(username) + "/achievements", {
+        headers: authHeaders(),
+        credentials: "omit"
+      });
+      if (!res.ok) return;
+      var data = await res.json();
+      renderAchievements(data);
+    } catch (e) {
+      // Achievements are optional on the profile page.
+    }
   }
 
   function fmtDate(ts) {
@@ -212,6 +278,7 @@
     }
 
     tagsEl.textContent = "";
+    if (data.is_owner) addTag("OWNER", "dm-tag-owner");
     addTag(visibilityLabel(data.profile_visibility), data.profile_visibility === "public" ? "dm-tag-van" : "");
     if (data.is_admin) addTag("ADMIN", "dm-tag-van");
     if (data.is_friend) addTag("ДРУГ", "dm-tag-van");
@@ -227,6 +294,7 @@
       bioEl.style.display = "none";
       statusEl.textContent = "";
       bioEl.textContent = "";
+      if (achievementsEl) achievementsEl.style.display = "none";
       setMedia("avatar", null);
       setMedia("cover", null);
       renderActions(data);
@@ -247,6 +315,7 @@
     renderActions(data);
     setMedia("avatar", data.avatar_url || null);
     setMedia("cover", data.cover_url || null);
+    loadAchievements(data.username);
   }
 
   function showEmpty(heading, text) {
