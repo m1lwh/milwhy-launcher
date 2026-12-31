@@ -202,6 +202,20 @@ class Database:
             )
             """,
             f"""
+            CREATE TABLE IF NOT EXISTS build_shares (
+                id {id_col},
+                sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                target_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                name TEXT NOT NULL,
+                mc_version TEXT NOT NULL DEFAULT '',
+                loader TEXT NOT NULL DEFAULT '',
+                payload_json TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending',
+                created_at INTEGER NOT NULL,
+                responded_at INTEGER NOT NULL DEFAULT 0
+            )
+            """,
+            f"""
             CREATE TABLE IF NOT EXISTS server_invites (
                 id {id_col},
                 sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -221,6 +235,8 @@ class Database:
             "CREATE INDEX IF NOT EXISTS idx_shared_builds_code ON shared_builds(code)",
             "CREATE INDEX IF NOT EXISTS idx_shared_builds_owner ON shared_builds(owner_id)",
             "CREATE INDEX IF NOT EXISTS idx_server_invites_target ON server_invites(target_id)",
+            "CREATE INDEX IF NOT EXISTS idx_build_shares_target ON build_shares(target_id)",
+            "CREATE INDEX IF NOT EXISTS idx_build_shares_sender ON build_shares(sender_id)",
         ]
         with self.connect() as conn:
             for stmt in statements:

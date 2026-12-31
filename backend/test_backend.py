@@ -400,6 +400,60 @@ def main() -> None:
         )
         assert r_acc.status_code == 200, r_acc.text
 
+        # Build sharing directly to a friend with accept and decline.
+        alice_friends = client.get("/friends", headers=auth(ta)).json()["friends"]
+        bob_id = next(f["user_id"] for f in alice_friends if f["username"] == "Bob_02")
+        r_send_self = client.post(
+            "/builds/send",
+            headers=auth(ta),
+            json={"username": "Alice_01", "name": "Self", "build": payload},
+        )
+        assert r_send_self.status_code == 400, r_send_self.text
+        r_send_stranger = client.post(
+            "/builds/send",
+            headers=auth(tb),
+            json={"username": "Carol_03", "name": "No", "build": payload},
+        )
+        assert r_send_stranger.status_code == 403, r_send_stranger.text
+        r_send = client.post(
+            "/builds/send",
+            headers=auth(ta),
+            json={
+                "friend_id": bob_id,
+                "name": "Friend Build",
+                "mc_version": "1.21.4",
+                "loader": "fabric",
+                "build": payload,
+            },
+        )
+        assert r_send.status_code == 201, r_send.text
+        sent_id = r_send.json()["id"]
+        assert r_send.json()["target_username"] == "Bob_02", r_send.text
+        r_incoming = client.get("/builds/incoming", headers=auth(tb))
+        assert r_incoming.status_code == 200, r_incoming.text
+        items = r_incoming.json()["incoming"]
+        assert any(i["id"] == sent_id and i["name"] == "Friend Build" for i in items), items
+        assert "build" not in items[0], items
+        assert client.post(f"/builds/incoming/{sent_id}/accept", headers=auth(ta)).status_code == 404
+        r_accept = client.post(f"/builds/incoming/{sent_id}/accept", headers=auth(tb))
+        assert r_accept.status_code == 200, r_accept.text
+        accepted = r_accept.json()
+        assert accepted["build"]["files"][0]["path"] == "mods/sodium.jar", accepted
+        assert accepted["owner_name"] == "Alice_01", accepted
+        assert client.get("/builds/incoming", headers=auth(tb)).json()["incoming"] == []
+        assert client.post(f"/builds/incoming/{sent_id}/accept", headers=auth(tb)).status_code == 404
+        r_send2 = client.post(
+            "/builds/send",
+            headers=auth(ta),
+            json={"friend_id": bob_id, "name": "Decline Me", "build": payload},
+        )
+        assert r_send2.status_code == 201, r_send2.text
+        sent2 = r_send2.json()["id"]
+        r_decline = client.post(f"/builds/incoming/{sent2}/decline", headers=auth(tb))
+        assert r_decline.status_code == 200, r_decline.text
+        assert client.get("/builds/incoming", headers=auth(tb)).json()["incoming"] == []
+        assert client.post(f"/builds/incoming/{sent2}/decline", headers=auth(tb)).status_code == 404
+
         bob_view = client.get("/users/Alice_01/profile", headers=auth(tb)).json()
         assert bob_view["is_private"] is True and bob_view["is_friend"] is True, bob_view
         assert client.get("/users/Alice_01/cover", headers=auth(tb)).status_code == 404

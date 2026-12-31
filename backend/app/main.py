@@ -136,6 +136,15 @@ class BuildShareBody(BaseModel):
     build: dict[str, Any]
 
 
+class BuildSendBody(BaseModel):
+    friend_id: int | None = None
+    username: str | None = Field(default=None, max_length=64)
+    name: str = Field(min_length=1, max_length=80)
+    mc_version: str = Field(default="", max_length=40)
+    loader: str = Field(default="", max_length=24)
+    build: dict[str, Any]
+
+
 class ServerInviteBody(BaseModel):
     username: str | None = Field(default=None, max_length=64)
     friend_id: int | None = None
@@ -959,6 +968,158 @@ def share_build(
         "uses": 0,
         "created_at": now,
     }
+
+
+@app.post("/builds/send", status_code=201)
+def send_build_to_friend(
+    body: BuildSendBody,
+    user: dict[str, Any] = Depends(current_user),
+) -> dict[str, Any]:
+    uid = int(user["id"])
+    if not rate_limiter.allow(f"buildsend:u:{uid}", 30, 300):
+        raise HTTPException(status_code=429, detail="Слишком много отправок, повторите позже")
+    target = None
+    if body.friend_id is not None:
+        target = db.query_one("SELECT * FROM users WHERE id = %s", (int(body.friend_id),))
+    elif body.username:
+        target = db.query_one(
+            "SELECT * FROM users WHERE username_lower = %s",
+            (body.username.strip().lower(),),
+        )
+    if not target:
+        raise HTTPException(status_code=404, detail="Друг не найден")
+    tid = int(target["id"])
+    if tid == uid:
+        raise HTTPException(status_code=400, detail="Нельзя отправить сборку себе")
+    friendship = _friendship_row(uid, tid)
+    if not friendship or friendship.get("status") != "accepted":
+        raise HTTPException(status_code=403, detail="Отправлять сборки можно только друзьям")
+    name = body.name.strip()[:80]
+    if not name:
+        raise HTTPException(status_code=400, detail="Укажите название сборки")
+    raw = json.dumps(body.build, ensure_ascii=False, separators=(",", ":"))
+    if len(raw.encode("utf-8")) > 512 * 1024:
+        raise HTTPException(status_code=400, detail="Сборка слишком большая для отправки")
+    now = int(time.time())
+    db.execute(
+        """
+        INSERT INTO build_shares
+            (sender_id, target_id, name, mc_version, loader, payload_json, status, created_at)
+        VALUES (%s, %s, %s, %s, %s, %s, 'pending', %s)
+        """,
+        (
+            uid,
+            tid,
+            name,
+            body.mc_version.strip()[:40],
+            body.loader.strip()[:24],
+            raw,
+            now,
+        ),
+    )
+    row = db.query_one(
+        "SELECT id FROM build_shares WHERE sender_id = %s AND target_id = %s ORDER BY id DESC LIMIT 1",
+        (uid, tid),
+    )
+    return {
+        "ok": True,
+        "id": int(row["id"]) if row else 0,
+        "target_id": tid,
+        "target_username": target["username"],
+    }
+
+
+@app.get("/builds/incoming")
+def incoming_build_shares(user: dict[str, Any] = Depends(current_user)) -> dict[str, Any]:
+    uid = int(user["id"])
+    rows = db.query_all(
+        """
+        SELECT s.id, s.sender_id, s.name, s.mc_version, s.loader, s.created_at,
+               u.uuid AS sender_uuid, u.username AS sender_username,
+               u.skin_key, u.skin_version, u.username_lower AS sender_lower
+        FROM build_shares s
+        JOIN users u ON u.id = s.sender_id
+        WHERE s.target_id = %s AND s.status = 'pending'
+        ORDER BY s.created_at DESC, s.id DESC
+        LIMIT 50
+        """,
+        (uid,),
+    )
+    incoming = []
+    for row in rows:
+        incoming.append(
+            {
+                "id": int(row["id"]),
+                "sender_id": int(row["sender_id"]),
+                "sender_username": row["sender_username"],
+                "sender_uuid": row["sender_uuid"],
+                "sender_skin_url": storage.public_url(
+                    row.get("skin_key"), int(row.get("skin_version") or 0)
+                ),
+                "sender_is_owner": row.get("sender_lower") == "m1lwh",
+                "name": row["name"],
+                "mc_version": row.get("mc_version") or "",
+                "loader": row.get("loader") or "",
+                "created_at": int(row.get("created_at") or 0),
+            }
+        )
+    return {"incoming": incoming}
+
+
+@app.post("/builds/incoming/{share_id}/accept")
+def accept_build_share(
+    share_id: int,
+    user: dict[str, Any] = Depends(current_user),
+) -> dict[str, Any]:
+    uid = int(user["id"])
+    row = db.query_one(
+        """
+        SELECT s.*, u.username AS sender_username
+        FROM build_shares s
+        JOIN users u ON u.id = s.sender_id
+        WHERE s.id = %s AND s.target_id = %s AND s.status = 'pending'
+        """,
+        (share_id, uid),
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="Предложение сборки не найдено")
+    now = int(time.time())
+    updated = db.execute(
+        "UPDATE build_shares SET status = 'accepted', responded_at = %s WHERE id = %s AND target_id = %s AND status = 'pending'",
+        (now, share_id, uid),
+    )
+    if not updated:
+        raise HTTPException(status_code=404, detail="Предложение сборки не найдено")
+    try:
+        build = json.loads(row.get("payload_json") or "{}")
+    except Exception:
+        build = {}
+    return {
+        "id": int(row["id"]),
+        "name": row["name"],
+        "mc_version": row.get("mc_version") or "",
+        "loader": row.get("loader") or "",
+        "owner_name": row.get("sender_username") or "",
+        "is_owner": (row.get("sender_username") or "").lower() == "m1lwh",
+        "build": build,
+        "uses": 1,
+        "created_at": int(row.get("created_at") or 0),
+    }
+
+
+@app.post("/builds/incoming/{share_id}/decline")
+def decline_build_share(
+    share_id: int,
+    user: dict[str, Any] = Depends(current_user),
+) -> dict[str, Any]:
+    uid = int(user["id"])
+    updated = db.execute(
+        "UPDATE build_shares SET status = 'declined', responded_at = %s WHERE id = %s AND target_id = %s AND status = 'pending'",
+        (int(time.time()), share_id, uid),
+    )
+    if not updated:
+        raise HTTPException(status_code=404, detail="Предложение сборки не найдено")
+    return {"ok": True}
 
 
 @app.get("/builds/{code}")
