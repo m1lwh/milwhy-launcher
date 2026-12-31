@@ -86,15 +86,13 @@ async def security_headers(request: Request, call_next):
     resp.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     resp.headers["Content-Security-Policy"] = (
         "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; "
-        "script-src 'self' 'unsafe-inline' https://pagead2.googlesyndication.com "
-        "https://tpc.googlesyndication.com https://www.googletagservices.com "
-        "https://adservice.google.com; "
+        "script-src 'self' https://pagead2.googlesyndication.com https://*.googlesyndication.com "
+        "https://*.doubleclick.net https://*.google.com https://*.gstatic.com; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; "
-        "frame-src 'self' https://googleads.g.doubleclick.net "
-        "https://tpc.googlesyndication.com https://www.google.com; "
-        "connect-src 'self' https: wss: https://pagead2.googlesyndication.com "
-        "https://adservice.google.com https://*.googlesyndication.com"
+        "connect-src 'self' https: wss:; "
+        "frame-src 'self' https://pagead2.googlesyndication.com https://*.googlesyndication.com "
+        "https://googleads.g.doubleclick.net https://*.doubleclick.net https://www.google.com"
     )
     if settings.cookie_secure:
         resp.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
@@ -1937,7 +1935,14 @@ def yggdrasil_root(request: Request) -> Any:
     # Browsers ask for text/html and identify as Mozilla. authlib-injector
     # fetches the Yggdrasil metadata here with Java's default Accept header,
     # which also contains text/html, so the Accept check alone is not enough.
-    if "text/html" in accept and "mozilla/" in user_agent:
+    # Google crawlers (Googlebot, AdsBot, Mediapartners-Google) may not send
+    # a Mozilla UA, so they are matched explicitly and always get the site.
+    is_browser = "text/html" in accept and "mozilla/" in user_agent
+    is_google_crawler = any(
+        bot in user_agent
+        for bot in ("googlebot", "adsbot", "mediapartners", "apis-google")
+    )
+    if is_browser or is_google_crawler:
         return FileResponse(Path(__file__).resolve().parents[2] / "website" / "index.html")
     return yggdrasil.metadata()
 
