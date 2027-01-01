@@ -9,6 +9,13 @@
   var statusEl = document.getElementById("plus-status-line");
   var copyBtn = document.getElementById("plus-copy-nick");
   var checkBtn = document.getElementById("plus-check-btn");
+  var payBtn = document.getElementById("plus-pay-btn");
+  var payModal = document.getElementById("plus-pay-modal");
+  var modalNick = document.getElementById("plus-pay-modal-nick");
+  var modalGoBtn = document.getElementById("plus-modal-go-btn");
+  var modalCancelBtn = document.getElementById("plus-modal-cancel-btn");
+  var payTimer = null;
+  var payUrl = "https://www.donationalerts.com/r/m1lwh";
 
   function showNotice(text, isError) {
     if (!noticeEl) return;
@@ -127,6 +134,77 @@
       }
     });
   }
+
+  function openPayModal() {
+    if (!payModal || !modalGoBtn || !modalCancelBtn) return;
+    if (payTimer) {
+      clearInterval(payTimer);
+      payTimer = null;
+    }
+    if (modalNick) {
+      if (currentUser && currentUser.username) {
+        modalNick.textContent = "Ваш ник Milwhy: " + currentUser.username;
+        modalNick.style.display = "block";
+      } else {
+        modalNick.style.display = "none";
+      }
+    }
+    var left = 3;
+    modalGoBtn.disabled = true;
+    modalCancelBtn.disabled = true;
+    modalGoBtn.style.opacity = "0.65";
+    modalGoBtn.style.cursor = "not-allowed";
+    modalCancelBtn.style.opacity = "0.55";
+    modalCancelBtn.style.cursor = "not-allowed";
+    modalGoBtn.textContent = "Подождите " + left + "...";
+    payModal.style.display = "flex";
+
+    payTimer = setInterval(function () {
+      left -= 1;
+      if (left > 0) {
+        modalGoBtn.textContent = "Подождите " + left + "...";
+      } else {
+        clearInterval(payTimer);
+        payTimer = null;
+        modalGoBtn.disabled = false;
+        modalCancelBtn.disabled = false;
+        modalGoBtn.style.opacity = "1";
+        modalGoBtn.style.cursor = "pointer";
+        modalCancelBtn.style.opacity = "1";
+        modalCancelBtn.style.cursor = "pointer";
+        modalGoBtn.textContent = "Перейти к оплате DonationAlerts";
+      }
+    }, 1000);
+  }
+
+  function closePayModal() {
+    if (!payModal || (modalCancelBtn && modalCancelBtn.disabled)) return;
+    if (payTimer) {
+      clearInterval(payTimer);
+      payTimer = null;
+    }
+    payModal.style.display = "none";
+  }
+
+  if (payBtn) {
+    payBtn.addEventListener("click", function (ev) {
+      ev.preventDefault();
+      openPayModal();
+    });
+  }
+  if (modalGoBtn) {
+    modalGoBtn.addEventListener("click", function () {
+      if (modalGoBtn.disabled) return;
+      if (payModal) payModal.style.display = "none";
+      window.open(payUrl, "_blank", "noopener,noreferrer");
+    });
+  }
+  if (modalCancelBtn) {
+    modalCancelBtn.addEventListener("click", closePayModal);
+  }
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape") closePayModal();
+  });
 
   initSession();
 })();

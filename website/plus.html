@@ -100,7 +100,7 @@
             </div>
 
             <div style="display:grid;gap:10px;">
-              <a href="https://www.donationalerts.com/r/m1lwh" target="_blank" rel="noopener noreferrer" class="btn btn-primary" style="text-align:center;">
+              <a href="https://www.donationalerts.com/r/m1lwh" target="_blank" rel="noopener noreferrer" id="plus-pay-btn" class="btn btn-primary" style="text-align:center;">
                 Перейти к оплате DonationAlerts (119 ₽ / $2.37)
               </a>
               <button type="button" class="btn" id="plus-check-btn">
@@ -130,8 +130,31 @@
     </div>
   </footer>
 
+  <div id="plus-pay-modal" role="dialog" aria-modal="true" aria-labelledby="plus-pay-modal-title" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,0.82);align-items:center;justify-content:center;padding:16px;">
+    <div style="max-width:480px;width:100%;background:var(--bg-elevated, #121516);border:2px solid #ef4444;padding:24px 22px;">
+      <div id="plus-pay-modal-title" style="color:#ff5f5f;font-weight:700;font-size:1.08rem;letter-spacing:0.03em;text-transform:uppercase;margin-bottom:10px;">
+        Обязательное предупреждение
+      </div>
+      <p style="color:#ffd4d4;margin:0 0 10px;font-size:0.95rem;line-height:1.55;">
+        При оплате через DonationAlerts <strong>обязательно вводите свой точный ник аккаунта Milwhy</strong> и в <strong>поле для ника</strong>, и в <strong>комментарии (описании) доната</strong>!
+      </p>
+      <p style="color:#ffb4b4;margin:0 0 16px;font-size:0.88rem;line-height:1.5;">
+        Если не указать точный ник, подписка PLUS не активируется, платёж засчитается как поддержка проекта и вернуть деньги не получится.
+      </p>
+      <div id="plus-pay-modal-nick" class="mono" style="display:none;border:1px solid var(--border);padding:8px 10px;margin-bottom:16px;font-size:0.88rem;color:var(--ink);"></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;">
+        <button type="button" id="plus-modal-go-btn" class="btn btn-primary" disabled style="flex:1;min-width:190px;opacity:0.65;cursor:not-allowed;">
+          Подождите 3...
+        </button>
+        <button type="button" id="plus-modal-cancel-btn" class="btn" disabled style="opacity:0.55;cursor:not-allowed;">
+          Закрыть
+        </button>
+      </div>
+    </div>
+  </div>
+
   <script src="js/config.js?v=domain-1"></script>
   <script src="js/main.js?v=012"></script>
-  <script src="js/plus.js?v=1"></script>
+  <script src="js/plus.js?v=2"></script>
 </body>
 </html>
