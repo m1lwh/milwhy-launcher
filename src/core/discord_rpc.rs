@@ -7,7 +7,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const DISCORD_APP_ID: &str = "1586313030310961214";
 pub const DISCORD_INVITE_URL: &str = "https://discord.gg/JNFGarY2VF";
-pub const SITE_URL: &str = "https://m1lwh.github.io/milwhy-launcher/";
+pub const SITE_URL: &str = "https://milwhy.lol/";
+pub const DONATION_ALERTS_URL: &str = "https://www.donationalerts.com/r/m1lwh";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PresenceSnapshot {

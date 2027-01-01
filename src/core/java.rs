@@ -91,7 +91,11 @@ fn collect_java_bins(dir: &Path, depth: u8, out: &mut Vec<PathBuf>) {
     for e in entries.flatten() {
         let p = e.path();
         if p.is_file() && p.file_name().map(|n| n == "java").unwrap_or(false) {
-            if p.parent().and_then(|pp| pp.file_name()).map(|n| n == "bin").unwrap_or(false) {
+            if p.parent()
+                .and_then(|pp| pp.file_name())
+                .map(|n| n == "bin")
+                .unwrap_or(false)
+            {
                 out.push(p);
             }
         } else if p.is_dir() {
@@ -180,12 +184,19 @@ pub fn download_and_install_java(major: u32) -> Result<PathBuf, String> {
         .map_err(|e| format!("Ошибка запуска tar: {}", e))?;
     let _ = fs::remove_file(&archive_path);
     if !status.success() {
-        return Err(format!("Ошибка распаковки Java {} (tar {:?})", major, status.code()));
+        return Err(format!(
+            "Ошибка распаковки Java {} (tar {:?})",
+            major,
+            status.code()
+        ));
     }
 
     let java_bin = dest_root.join("bin/java");
     if !java_bin.is_file() {
-        return Err(format!("Не найден bin/java после распаковки Java {}", major));
+        return Err(format!(
+            "Не найден bin/java после распаковки Java {}",
+            major
+        ));
     }
     Ok(java_bin)
 }

@@ -1,4 +1,3 @@
-
 pub fn limit_heap_growth() {
     #[cfg(all(target_os = "linux", target_env = "gnu", target_pointer_width = "64"))]
     unsafe {

@@ -147,13 +147,19 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
         };
         for (tab, label, icon) in tabs {
             let active = app.mods_tab == tab;
-            let (rect, resp) =
-                ui.allocate_exact_size(Vec2::new(122.0, 34.0), egui::Sense::click());
+            let (rect, resp) = ui.allocate_exact_size(Vec2::new(122.0, 34.0), egui::Sense::click());
             if resp.hovered() {
                 ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
             }
-            let ht = ease_out(ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.18));
-            let active_t = ease_out(ui.ctx().animate_bool_with_time(resp.id.with("a"), active, 0.22));
+            let ht = ease_out(
+                ui.ctx()
+                    .animate_bool_with_time(resp.id, resp.hovered(), 0.18),
+            );
+            let active_t = ease_out(ui.ctx().animate_bool_with_time(
+                resp.id.with("a"),
+                active,
+                0.22,
+            ));
             let cr = CornerRadius::same(10);
             ui.painter().rect_filled(
                 rect,
@@ -174,7 +180,13 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                 Pos2::new(rect.left() + 20.0, rect.center().y),
                 Vec2::splat(14.0),
             );
-            icons::draw(ui.painter(), ir, icon, if active { p.accent } else { fg }, 1.65);
+            icons::draw(
+                ui.painter(),
+                ir,
+                icon,
+                if active { p.accent } else { fg },
+                1.65,
+            );
             ui.painter().text(
                 Pos2::new(rect.left() + 36.0, rect.center().y),
                 egui::Align2::LEFT_CENTER,
@@ -557,7 +569,8 @@ fn show_in_launcher_files_viewer(
             .max_height((ui.available_height() - 10.0).max(240.0))
             .show(ui, |ui| {
                 for ent in &entries {
-                    let can_preview = is_text_previewable(&ent.name) || is_image_previewable(&ent.name);
+                    let can_preview =
+                        is_text_previewable(&ent.name) || is_image_previewable(&ent.name);
                     egui::Frame::new()
                         .fill(p.surface)
                         .stroke(Stroke::new(1.0_f32, p.border))
@@ -566,10 +579,8 @@ fn show_in_launcher_files_viewer(
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.horizontal(|ui| {
-                                let (ir, _) = ui.allocate_exact_size(
-                                    Vec2::splat(16.0),
-                                    egui::Sense::hover(),
-                                );
+                                let (ir, _) =
+                                    ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::hover());
                                 let ic = if ent.is_dir {
                                     Icon::Folder
                                 } else if is_image_previewable(&ent.name) {
@@ -612,7 +623,8 @@ fn show_in_launcher_files_viewer(
                                         )
                                         .clicked()
                                         {
-                                            delete_path = Some((ent.name.clone(), ent.path.clone()));
+                                            delete_path =
+                                                Some((ent.name.clone(), ent.path.clone()));
                                         }
                                         if can_preview
                                             && action_button(
@@ -628,7 +640,8 @@ fn show_in_launcher_files_viewer(
                                             )
                                             .clicked()
                                         {
-                                            open_preview = Some((ent.name.clone(), ent.path.clone()));
+                                            open_preview =
+                                                Some((ent.name.clone(), ent.path.clone()));
                                         }
                                     },
                                 );
@@ -659,7 +672,8 @@ fn show_in_launcher_files_viewer(
                     }
                 }
             } else {
-                let text = fs::read_to_string(&path).unwrap_or_else(|e| format!("Ошибка чтения: {}", e));
+                let text =
+                    fs::read_to_string(&path).unwrap_or_else(|e| format!("Ошибка чтения: {}", e));
                 app.viewer_preview_text = if text.len() > 48_000 {
                     let start = text.len() - 48_000;
                     let safe = text.ceil_char_boundary(start);
@@ -822,11 +836,19 @@ fn show_inline_settings(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette) {
                 styled_input(ui, &mut app.edit_java_path, w, false, p);
                 ui.add_space(8.0);
 
-                ui.label(egui::RichText::new("JVM аргументы").size(11.0).color(p.text_dim));
+                ui.label(
+                    egui::RichText::new("JVM аргументы")
+                        .size(11.0)
+                        .color(p.text_dim),
+                );
                 styled_input(ui, &mut app.edit_jvm_args, w, false, p);
                 ui.add_space(8.0);
 
-                ui.label(egui::RichText::new("Папка сборки").size(11.0).color(p.text_dim));
+                ui.label(
+                    egui::RichText::new("Папка сборки")
+                        .size(11.0)
+                        .color(p.text_dim),
+                );
                 styled_input(ui, &mut app.edit_game_dir, w, false, p);
                 ui.add_space(14.0);
 
@@ -858,6 +880,7 @@ fn show_inline_settings(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette) {
 }
 
 fn show_modrinth_browser(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette) {
+    let inst_dir = app.active_instance_dir();
     draw_card_frame(p).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
@@ -929,10 +952,14 @@ fn show_modrinth_browser(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette) {
             }
 
             for proj in &results {
-                let already = app
-                    .mods_list
-                    .iter()
-                    .any(|m| m.display_name.to_lowercase().contains(&proj.slug.to_lowercase()));
+                let already = crate::core::mods::installed_project_exists(
+                    &inst_dir,
+                    &app.installed_projects,
+                    &app.mods_list,
+                    &proj.project_id,
+                    &proj.slug,
+                    &proj.title,
+                );
                 let is_busy = installing_id.as_deref() == Some(proj.project_id.as_str());
 
                 egui::Frame::new()
@@ -953,11 +980,8 @@ fn show_modrinth_browser(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette) {
                                     egui::Color32::WHITE,
                                 );
                             } else {
-                                ui.painter().rect_filled(
-                                    ir,
-                                    CornerRadius::same(9),
-                                    p.card_hover,
-                                );
+                                ui.painter()
+                                    .rect_filled(ir, CornerRadius::same(9), p.card_hover);
                                 icons::draw(
                                     ui.painter(),
                                     ir.shrink(11.0),
@@ -997,11 +1021,7 @@ fn show_modrinth_browser(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette) {
                                     }
                                 });
                                 let desc: String = proj.description.chars().take(105).collect();
-                                ui.label(
-                                    egui::RichText::new(desc)
-                                        .size(11.0)
-                                        .color(p.text_muted),
-                                );
+                                ui.label(egui::RichText::new(desc).size(11.0).color(p.text_muted));
                             });
 
                             ui.with_layout(
@@ -1053,6 +1073,7 @@ fn show_installed_mods(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
         .show(ui, |ui| {
+            crate::ui::extras::mods_health_card(app, ui, p);
             draw_card_frame(p).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
@@ -1217,8 +1238,14 @@ fn folder_tile(
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
     }
     if ui.is_rect_visible(rect) {
-        let ht = ease_out(ui.ctx().animate_bool_with_time(resp.id, resp.hovered(), 0.18));
-        let at = ease_out(ui.ctx().animate_bool_with_time(resp.id.with("a"), active, 0.20));
+        let ht = ease_out(
+            ui.ctx()
+                .animate_bool_with_time(resp.id, resp.hovered(), 0.18),
+        );
+        let at = ease_out(
+            ui.ctx()
+                .animate_bool_with_time(resp.id.with("a"), active, 0.20),
+        );
         let draw_rect = if resp.is_pointer_button_down_on() {
             rect.shrink(1.2)
         } else {
@@ -1246,7 +1273,10 @@ fn folder_tile(
             1.6,
         );
         ui.painter().galley(
-            Pos2::new(draw_rect.left() + 32.0, draw_rect.center().y - galley.size().y * 0.5),
+            Pos2::new(
+                draw_rect.left() + 32.0,
+                draw_rect.center().y - galley.size().y * 0.5,
+            ),
             galley,
             if active { p.text } else { p.text_muted },
         );

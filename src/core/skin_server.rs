@@ -260,30 +260,40 @@ mod tests {
                 .unwrap(),
         );
         let sig = BASE64.decode(prop["signature"].as_str().unwrap()).unwrap();
-        key.verify(value.as_bytes(), &sig.as_slice().try_into().unwrap()).unwrap();
+        key.verify(value.as_bytes(), &sig.as_slice().try_into().unwrap())
+            .unwrap();
 
-        let t: serde_json::Value =
-            serde_json::from_slice(&BASE64.decode(value).unwrap()).unwrap();
+        let t: serde_json::Value = serde_json::from_slice(&BASE64.decode(value).unwrap()).unwrap();
         assert_eq!(t["textures"]["SKIN"]["metadata"]["model"], "slim");
-        let cape = get(t["textures"]["CAPE"]["url"].as_str().unwrap()).into_string().unwrap();
+        let cape = get(t["textures"]["CAPE"]["url"].as_str().unwrap())
+            .into_string()
+            .unwrap();
         assert_eq!(cape, "cape-bytes");
 
-        let other = format!("{url}/sessionserver/session/minecraft/profile/{}", "0".repeat(32));
+        let other = format!(
+            "{url}/sessionserver/session/minecraft/profile/{}",
+            "0".repeat(32)
+        );
         assert_eq!(get(&other).status(), 204);
-        assert!(ureq::get(&format!("{url}/textures/..%2f..%2fx/skin/1")).call().is_err());
+        assert!(ureq::get(&format!("{url}/textures/..%2f..%2fx/skin/1"))
+            .call()
+            .is_err());
         let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
     fn no_cape_means_no_cape_texture() {
         let (url, dir) = serve("nocape", false);
-        let p: serde_json::Value =
-            ureq::get(&format!("{url}/sessionserver/session/minecraft/profile/{ID}"))
-                .call()
-                .unwrap()
-                .into_json()
-                .unwrap();
-        let raw = BASE64.decode(p["properties"][0]["value"].as_str().unwrap()).unwrap();
+        let p: serde_json::Value = ureq::get(&format!(
+            "{url}/sessionserver/session/minecraft/profile/{ID}"
+        ))
+        .call()
+        .unwrap()
+        .into_json()
+        .unwrap();
+        let raw = BASE64
+            .decode(p["properties"][0]["value"].as_str().unwrap())
+            .unwrap();
         let t: serde_json::Value = serde_json::from_slice(&raw).unwrap();
         assert!(t["textures"].get("CAPE").is_none());
         let _ = fs::remove_dir_all(dir);

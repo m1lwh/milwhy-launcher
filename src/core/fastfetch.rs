@@ -22,17 +22,11 @@ pub struct SystemInfo {
 
 impl SystemInfo {
     pub fn primary(&self) -> [u8; 3] {
-        self.palette
-            .first()
-            .copied()
-            .unwrap_or([86, 182, 255])
+        self.palette.first().copied().unwrap_or([86, 182, 255])
     }
 
     pub fn secondary(&self) -> [u8; 3] {
-        self.palette
-            .get(1)
-            .copied()
-            .unwrap_or([235, 235, 245])
+        self.palette.get(1).copied().unwrap_or([235, 235, 245])
     }
 
     pub fn plain_text(&self) -> String {
@@ -444,12 +438,24 @@ fn format_uptime(secs: u64) -> String {
     let mins = (secs % 3_600) / 60;
     let mut parts = Vec::new();
     if days > 0 {
-        parts.push(format!("{} {}", days, if days == 1 { "day" } else { "days" }));
+        parts.push(format!(
+            "{} {}",
+            days,
+            if days == 1 { "day" } else { "days" }
+        ));
     }
     if hours > 0 || days > 0 {
-        parts.push(format!("{} {}", hours, if hours == 1 { "hour" } else { "hours" }));
+        parts.push(format!(
+            "{} {}",
+            hours,
+            if hours == 1 { "hour" } else { "hours" }
+        ));
     }
-    parts.push(format!("{} {}", mins, if mins == 1 { "min" } else { "mins" }));
+    parts.push(format!(
+        "{} {}",
+        mins,
+        if mins == 1 { "min" } else { "mins" }
+    ));
     parts.join(", ")
 }
 
@@ -560,9 +566,7 @@ fn format_gpu(res: &Value) -> Option<String> {
             continue;
         }
         let vendor = jstr(g, "vendor").trim();
-        let item = if !vendor.is_empty()
-            && !name.to_lowercase().contains(&vendor.to_lowercase())
-        {
+        let item = if !vendor.is_empty() && !name.to_lowercase().contains(&vendor.to_lowercase()) {
             format!("{} {}", vendor, name)
         } else {
             name.to_string()
@@ -601,8 +605,14 @@ fn format_disk(res: &Value) -> Option<(String, String)> {
         .or_else(|| arr.first())?;
     let mount = jstr(d, "mountpoint");
     let mount = if mount.is_empty() { "/" } else { mount };
-    let total = d.pointer("/bytes/total").and_then(Value::as_f64).unwrap_or(0.0);
-    let used = d.pointer("/bytes/used").and_then(Value::as_f64).unwrap_or(0.0);
+    let total = d
+        .pointer("/bytes/total")
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0);
+    let used = d
+        .pointer("/bytes/used")
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0);
     if total <= 0.0 {
         return None;
     }
@@ -848,10 +858,8 @@ fn embedded_colored_logo(os_id: &str, palette: &[[u8; 3]]) -> Vec<Vec<LogoChip>>
                     let color = match ch {
                         ' ' => secondary,
                         '$' | '@' | '#' | '%' | '&' | 'M' | 'W' | 'm' | 'w' => primary,
-                        '.' | ',' | ':' | ';' | '\'' | '"' | '`' | '-' | '_' | '~' | '='
-                        | '|' | '/' | '\\' | '(' | ')' | '[' | ']' | '<' | '>' | '+' | '*' => {
-                            secondary
-                        }
+                        '.' | ',' | ':' | ';' | '\'' | '"' | '`' | '-' | '_' | '~' | '=' | '|'
+                        | '/' | '\\' | '(' | ')' | '[' | ']' | '<' | '>' | '+' | '*' => secondary,
                         _ => primary,
                     };
                     LogoChip { ch, color }
@@ -964,9 +972,7 @@ fn palette_for(os_id: &str) -> Vec<[u8; 3]> {
         "manjaro" => ([52, 190, 126], [245, 245, 245]),
         "endeavouros" => ([124, 85, 217], [245, 245, 245]),
         "fedora" => ([60, 110, 209], [245, 245, 245]),
-        "opensuse" | "opensuse-tumbleweed" | "opensuse-leap" => {
-            ([115, 186, 44], [245, 245, 245])
-        }
+        "opensuse" | "opensuse-tumbleweed" | "opensuse-leap" => ([115, 186, 44], [245, 245, 245]),
         "kali" => ([37, 117, 190], [245, 245, 245]),
         "gentoo" => ([129, 84, 171], [245, 245, 245]),
         "nixos" => ([82, 119, 195], [245, 245, 245]),
@@ -1177,7 +1183,9 @@ fn detect_native() -> SystemInfo {
         if let Some(host) = native_hostname() {
             details.push(("Host".to_string(), host));
         }
-        if let Some(k) = read_trim("/proc/sys/kernel/osrelease").or_else(|| command_stdout("uname", &["-r"])) {
+        if let Some(k) =
+            read_trim("/proc/sys/kernel/osrelease").or_else(|| command_stdout("uname", &["-r"]))
+        {
             details.push(("Kernel".to_string(), format!("Linux {}", k)));
         }
         if let Some(up) = read_proc_uptime() {
@@ -1246,8 +1254,8 @@ fn detect_native() -> SystemInfo {
         if let Some(cpu) = command_stdout("sysctl", &["-n", "machdep.cpu.brand_string"]) {
             details.push(("CPU".to_string(), cpu));
         }
-        if let Some(total) = command_stdout("sysctl", &["-n", "hw.memsize"])
-            .and_then(|s| s.parse::<f64>().ok())
+        if let Some(total) =
+            command_stdout("sysctl", &["-n", "hw.memsize"]).and_then(|s| s.parse::<f64>().ok())
         {
             details.push(("Memory".to_string(), format_bytes(total)));
         }
@@ -1257,7 +1265,10 @@ fn detect_native() -> SystemInfo {
     {
         let reg = command_stdout(
             "reg",
-            &["query", r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion"],
+            &[
+                "query",
+                r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion",
+            ],
         )
         .unwrap_or_default();
         if let Some(name) = windows_name(&reg) {
@@ -1281,7 +1292,10 @@ fn detect_native() -> SystemInfo {
         }
         let cpu = command_stdout(
             "reg",
-            &["query", r"HKLM\HARDWARE\DESCRIPTION\System\CentralProcessor\0"],
+            &[
+                "query",
+                r"HKLM\HARDWARE\DESCRIPTION\System\CentralProcessor\0",
+            ],
         )
         .and_then(|t| reg_value(&t, "ProcessorNameString").map(str::to_string))
         .or_else(|| env_first(&["PROCESSOR_IDENTIFIER"]));
@@ -1351,7 +1365,11 @@ fn macos_name(text: &str) -> Option<String> {
         text.lines()
             .find_map(|l| l.strip_prefix(name)?.strip_prefix(':').map(str::trim))
     };
-    Some(format!("{} {}", field("ProductName")?, field("ProductVersion")?))
+    Some(format!(
+        "{} {}",
+        field("ProductName")?,
+        field("ProductVersion")?
+    ))
 }
 
 #[cfg(test)]
@@ -1398,7 +1416,10 @@ mod tests {
         };
         let sp1 = "    CSDVersion    REG_SZ    Service Pack 1\r\n";
         let h2 = "    DisplayVersion    REG_SZ    23H2\r\n";
-        assert_eq!(reg("Windows 7 Professional", "7601", sp1), "Windows 7 Professional Service Pack 1");
+        assert_eq!(
+            reg("Windows 7 Professional", "7601", sp1),
+            "Windows 7 Professional Service Pack 1"
+        );
         assert_eq!(reg("Windows 8.1 Pro", "9600", ""), "Windows 8.1 Pro");
         assert_eq!(reg("Windows 10 Pro", "19045", ""), "Windows 10 Pro");
         assert_eq!(reg("Windows 10 Pro", "22631", h2), "Windows 11 Pro 23H2");

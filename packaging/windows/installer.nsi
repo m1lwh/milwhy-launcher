@@ -2,11 +2,11 @@
 
 !define APP_NAME "Milwhy Launcher"
 !ifndef APP_VERSION
-!define APP_VERSION "0.1.2"
+!define APP_VERSION "0.1.4"
 !endif
 !define APP_PUBLISHER "Milwhy"
 !define APP_EXE "milwhy-launcher.exe"
-!define APP_URL "https://m1lwh.github.io/milwhy-launcher/"
+!define APP_URL "https://milwhy.lol/"
 
 Name "${APP_NAME} ${APP_VERSION}"
 OutFile "..\..\dist\MilwhyLauncher-Setup-${APP_VERSION}-x64.exe"

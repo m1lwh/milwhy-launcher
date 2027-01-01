@@ -183,6 +183,17 @@ pub fn try_update_and_launch() -> Result<bool, String> {
         let bytes = download_asset(&agent, &asset.name, &asset.sha256)?;
         install_update(&dir, &latest_version, &bytes)?
     };
+    // Back up worlds and configs before switching to the updated launcher when enabled.
+    let cfg = crate::core::storage::load_config();
+    if cfg.backup_before_updates {
+        let profiles = crate::core::storage::load_profiles();
+        let pairs: Vec<(String, String)> = profiles
+            .profiles
+            .iter()
+            .map(|(id, p)| (id.clone(), p.custom_game_dir.clone().unwrap_or_default()))
+            .collect();
+        crate::core::backups::backup_all_for_update(&cfg, &pairs);
+    }
     launch(&path)
 }
 
@@ -218,10 +229,10 @@ mod tests {
 
     #[test]
     fn executable_names_are_versioned() {
-        let version = Version::parse("0.1.3").unwrap();
+        let version = Version::parse("0.1.4").unwrap();
         assert_eq!(
             format!("milwhy-launcher-{version}"),
-            "milwhy-launcher-0.1.3"
+            "milwhy-launcher-0.1.4"
         );
     }
 }

@@ -100,22 +100,13 @@ pub fn authenticate_ely_browser(
     let listener = TcpListener::bind(("127.0.0.1", port))
         .or_else(|_| TcpListener::bind("127.0.0.1:0"))
         .map_err(|e| format!("Не удалось открыть локальный порт для входа: {}", e))?;
-    let actual_port = listener
-        .local_addr()
-        .map_err(|e| e.to_string())?
-        .port();
-    listener
-        .set_nonblocking(true)
-        .map_err(|e| e.to_string())?;
+    let actual_port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    listener.set_nonblocking(true).map_err(|e| e.to_string())?;
 
     let redirect_uri = format!("http://127.0.0.1:{}/callback", actual_port);
     let state = Uuid::new_v4().simple().to_string();
 
-    let code_verifier = format!(
-        "{}{}",
-        Uuid::new_v4().simple(),
-        Uuid::new_v4().simple()
-    );
+    let code_verifier = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
     let code_challenge = base64url_no_pad(&sha256_bytes(code_verifier.as_bytes()));
 
     let auth_url = format!(
@@ -387,7 +378,11 @@ fn base64url_no_pad(data: &[u8]) -> String {
     out
 }
 
-pub fn authenticate_ely(login: &str, password: &str, totp_code: Option<&str>) -> Result<Account, String> {
+pub fn authenticate_ely(
+    login: &str,
+    password: &str,
+    totp_code: Option<&str>,
+) -> Result<Account, String> {
     let login = login.trim();
     if login.is_empty() || password.is_empty() {
         return Err("Введите логин/email и пароль Ely.by".to_string());
@@ -444,7 +439,10 @@ fn login_error_text(code: u16, body: &str) -> String {
         return format!("Ely.by ошибка HTTP {}: {}", code, body);
     };
     let msg = err.error_message.to_lowercase();
-    if ["two factor", "2fa", "totp", "token"].iter().any(|s| msg.contains(s)) {
+    if ["two factor", "2fa", "totp", "token"]
+        .iter()
+        .any(|s| msg.contains(s))
+    {
         return "Требуется код 2FA! Введите 6-значный код в поле ниже.".to_string();
     }
     if msg.contains("invalid credentials") {
@@ -547,7 +545,10 @@ pub fn fetch_skin_head_rgba_with_fallback(
             .call()
         {
             let mut buf = Vec::new();
-            let _ = resp.into_reader().take(2 * 1024 * 1024).read_to_end(&mut buf);
+            let _ = resp
+                .into_reader()
+                .take(2 * 1024 * 1024)
+                .read_to_end(&mut buf);
             if !buf.is_empty() && image::load_from_memory(&buf).is_ok() {
                 let _ = fs::write(&file_path, &buf);
                 bytes = Some(buf);
@@ -598,10 +599,12 @@ mod tests {
     #[test]
     fn login_errors_are_explained() {
         let text = |msg: &str| {
-            let body = format!(r#"{{"error":"ForbiddenOperationException","errorMessage":"{msg}"}}"#);
+            let body =
+                format!(r#"{{"error":"ForbiddenOperationException","errorMessage":"{msg}"}}"#);
             login_error_text(401, &body)
         };
-        assert!(text("Invalid credentials. Invalid username or password.").starts_with("Неверный логин"));
+        assert!(text("Invalid credentials. Invalid username or password.")
+            .starts_with("Неверный логин"));
         assert!(text("Account protected with two factor auth.").contains("2FA"));
         assert!(text("Something else").contains("Something else"));
         assert!(login_error_text(502, "<html>").contains("502"));

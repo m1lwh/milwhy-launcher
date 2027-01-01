@@ -1,5 +1,151 @@
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+
+const INSTALLED_PROJECTS_FILE: &str = ".milwhy-projects.json";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InstalledProjectEntry {
+    #[serde(default)]
+    pub project_id: String,
+    pub filename: String,
+    #[serde(default)]
+    pub slug: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default = "default_project_type")]
+    pub project_type: String,
+    #[serde(default)]
+    pub source: String,
+    #[serde(default)]
+    pub version_id: Option<String>,
+    #[serde(default)]
+    pub version_number: Option<String>,
+}
+
+pub type InstalledProjects = HashMap<String, InstalledProjectEntry>;
+
+fn default_project_type() -> String {
+    "mod".to_string()
+}
+
+pub fn subdir_for_project_type(project_type: &str) -> &'static str {
+    match project_type {
+        "resourcepack" => "resourcepacks",
+        "shader" => "shaderpacks",
+        _ => "mods",
+    }
+}
+
+pub fn load_installed_projects(instance_dir: &Path) -> InstalledProjects {
+    fs::read_to_string(instance_dir.join(INSTALLED_PROJECTS_FILE))
+        .ok()
+        .and_then(|raw| serde_json::from_str::<InstalledProjects>(&raw).ok())
+        .unwrap_or_default()
+}
+
+pub fn save_installed_projects(
+    instance_dir: &Path,
+    projects: &InstalledProjects,
+) -> Result<(), String> {
+    fs::create_dir_all(instance_dir).map_err(|e| e.to_string())?;
+    let path = instance_dir.join(INSTALLED_PROJECTS_FILE);
+    let tmp = instance_dir.join(format!("{}.tmp", INSTALLED_PROJECTS_FILE));
+    let raw = serde_json::to_string_pretty(projects).map_err(|e| e.to_string())?;
+    fs::write(&tmp, raw).map_err(|e| e.to_string())?;
+    fs::rename(&tmp, path).map_err(|e| e.to_string())
+}
+
+pub fn record_installed_project(
+    instance_dir: &Path,
+    projects: &mut InstalledProjects,
+    entry: InstalledProjectEntry,
+) -> Result<(), String> {
+    projects.insert(entry.project_id.clone(), entry);
+    save_installed_projects(instance_dir, projects)
+}
+
+fn normalize_name(value: &str) -> String {
+    value
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .flat_map(|c| c.to_lowercase())
+        .collect()
+}
+
+fn meaningful_tokens(value: &str) -> Vec<String> {
+    const GENERIC: &[&str] = &[
+        "api",
+        "lib",
+        "library",
+        "mod",
+        "fabric",
+        "forge",
+        "neoforge",
+        "quilt",
+        "mc",
+        "minecraft",
+    ];
+    let all: Vec<String> = value
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|part| !part.is_empty())
+        .map(|part| part.to_lowercase())
+        .collect();
+    let filtered: Vec<String> = all
+        .iter()
+        .filter(|part| !GENERIC.contains(&part.as_str()))
+        .cloned()
+        .collect();
+    if filtered.is_empty() {
+        all
+    } else {
+        filtered
+    }
+}
+
+pub fn installed_project_exists(
+    instance_dir: &Path,
+    installed: &InstalledProjects,
+    mods_list: &[ModItem],
+    project_id: &str,
+    slug: &str,
+    title: &str,
+) -> bool {
+    if let Some(entry) = installed.get(project_id) {
+        let dir = instance_dir.join(subdir_for_project_type(&entry.project_type));
+        if dir.join(&entry.filename).is_file()
+            || dir.join(format!("{}.disabled", entry.filename)).is_file()
+        {
+            return true;
+        }
+    }
+
+    let targets: Vec<String> = [slug, title]
+        .into_iter()
+        .filter(|value| !value.trim().is_empty())
+        .map(normalize_name)
+        .filter(|value| !value.is_empty())
+        .collect();
+    let token_targets: Vec<Vec<String>> = [slug, title]
+        .into_iter()
+        .filter(|value| !value.trim().is_empty())
+        .map(meaningful_tokens)
+        .collect();
+
+    mods_list.iter().any(|m| {
+        let name = normalize_name(&m.display_name);
+        if name.is_empty() {
+            return false;
+        }
+        if targets.iter().any(|target| name.contains(target)) {
+            return true;
+        }
+        token_targets
+            .iter()
+            .any(|tokens| !tokens.is_empty() && tokens.iter().all(|token| name.contains(token)))
+    })
+}
 
 #[derive(Debug, Clone)]
 pub struct ModItem {
@@ -43,7 +189,11 @@ pub fn scan_mods(instance_dir: &Path) -> Vec<ModItem> {
             size_bytes,
         });
     }
-    items.sort_by(|a, b| a.display_name.to_lowercase().cmp(&b.display_name.to_lowercase()));
+    items.sort_by(|a, b| {
+        a.display_name
+            .to_lowercase()
+            .cmp(&b.display_name.to_lowercase())
+    });
     items
 }
 

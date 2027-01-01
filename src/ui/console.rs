@@ -6,9 +6,7 @@ use crate::theme::{
 };
 use crate::ui::icons::Icon;
 use egui::text::{LayoutJob, LayoutSection, TextFormat, TextWrapping};
-use egui::{
-    Align2, Color32, CornerRadius, FontId, Pos2, Sense, Shape, Stroke, Vec2,
-};
+use egui::{Align2, Color32, CornerRadius, FontId, Pos2, Sense, Shape, Stroke, Vec2};
 
 pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
     let idle = app.running_child.is_none();
@@ -104,11 +102,7 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                         } else {
                             Color32::from_rgb(203, 213, 225)
                         };
-                        ui.label(
-                            egui::RichText::new(line)
-                                .font(mono_font(11.0))
-                                .color(col),
-                        );
+                        ui.label(egui::RichText::new(line).font(mono_font(11.0)).color(col));
                     }
                 });
         });
@@ -143,11 +137,8 @@ fn show_idle_toolbar(
             let pulse = (t * 2.2).sin() * 0.5 + 0.5;
             let (d, _) = ui.allocate_exact_size(Vec2::splat(12.0), Sense::hover());
             let center = d.center();
-            ui.painter().circle_filled(
-                center,
-                3.2,
-                p.accent.gamma_multiply(0.72 + 0.28 * pulse),
-            );
+            ui.painter()
+                .circle_filled(center, 3.2, p.accent.gamma_multiply(0.72 + 0.28 * pulse));
             ui.painter().circle_stroke(
                 center,
                 5.0 + 2.2 * pulse,
@@ -342,8 +333,7 @@ fn draw_fastfetch(ui: &mut egui::Ui, info: &SystemInfo) {
     ui.add_space(4.0);
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
-        let (logo_rect, _) =
-            ui.allocate_exact_size(logo_galley.size(), Sense::hover());
+        let (logo_rect, _) = ui.allocate_exact_size(logo_galley.size(), Sense::hover());
         let origin = Pos2::new(logo_rect.left(), logo_rect.top() + 2.0);
         ui.painter().galley(origin, logo_galley, Color32::WHITE);
         ui.add_space(22.0);
@@ -366,13 +356,7 @@ fn draw_fastfetch(ui: &mut egui::Ui, info: &SystemInfo) {
     ui.add_space(8.0);
 }
 
-fn push_section(
-    job: &mut LayoutJob,
-    text: &str,
-    font: &FontId,
-    color: Color32,
-    line_height: f32,
-) {
+fn push_section(job: &mut LayoutJob, text: &str, font: &FontId, color: Color32, line_height: f32) {
     if text.is_empty() {
         return;
     }
@@ -405,15 +389,12 @@ fn build_logo_job(info: &SystemInfo, size: f32, line_height: f32, time: f32) -> 
             let bx = x as f32;
             let by = y as f32;
             let band = ((bx * 0.17 - by * 0.58 + time * 2.35).sin() * 0.5 + 0.5).powf(5.0);
-            let breathe = 0.76
-                + 0.24
-                    * ((time * 1.35 + by * 0.23 + bx * 0.035).sin() * 0.5 + 0.5);
+            let breathe = 0.76 + 0.24 * ((time * 1.35 + by * 0.23 + bx * 0.035).sin() * 0.5 + 0.5);
             let mut out = [0u8; 3];
             for i in 0..3 {
                 let base = chip.color[i] as f32 * breathe;
                 let tinted = base * (1.0 - band * 0.46) + tint[i] as f32 * band * 0.46;
-                out[i] = (tinted + (255.0 - tinted) * band * 0.18)
-                    .clamp(0.0, 255.0) as u8;
+                out[i] = (tinted + (255.0 - tinted) * band * 0.18).clamp(0.0, 255.0) as u8;
             }
             let start = job.text.len();
             job.text.push(chip.ch);

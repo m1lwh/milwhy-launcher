@@ -1,4 +1,3 @@
-
 pub fn embedded_logo(key: &str) -> Option<&'static str> {
     Some(match key {
         "debian" => DEBIAN,

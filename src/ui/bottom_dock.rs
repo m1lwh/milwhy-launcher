@@ -3,19 +3,31 @@ use crate::core::storage::format_bytes;
 use crate::i18n::Strings;
 use crate::models::account::AccountType;
 use crate::models::version::VersionKind;
-use crate::theme::{bold_font, draw_badge, loader_tag_colors, play_state_button, styled_input, Palette};
+use crate::theme::{
+    bold_font, draw_badge, loader_tag_colors, play_state_button, styled_input, Palette,
+};
 use crate::ui::draw_account_avatar;
 use crate::ui::icons::{self, Icon};
 use egui::{CornerRadius, CursorIcon, Stroke, Vec2};
 
 pub fn show(app: &mut MilwhyApp, ctx: &egui::Context, p: &Palette, s: &Strings) {
-    egui::TopBottomPanel::bottom("milwhy_dock")
-        .exact_height(78.0)
+    let bottom_inset = if crate::platform::is_i3() {
+        crate::platform::I3_BOTTOM_INSET as i8
+    } else {
+        0
+    };
+    let dock_resp = egui::TopBottomPanel::bottom("milwhy_dock")
+        .exact_height(78.0 + f32::from(bottom_inset))
         .frame(
             egui::Frame::new()
                 .fill(p.surface)
                 .stroke(Stroke::new(1.0_f32, p.border))
-                .inner_margin(egui::Margin::symmetric(20, 12)),
+                .inner_margin(egui::Margin {
+                    left: 20,
+                    right: 20,
+                    top: 12,
+                    bottom: 12 + bottom_inset,
+                }),
         )
         .show(ctx, |ui| {
             ui.horizontal_centered(|ui| {
@@ -204,8 +216,11 @@ pub fn show(app: &mut MilwhyApp, ctx: &egui::Context, p: &Palette, s: &Strings) 
                                 Vec2::new(ui.available_width(), 9.0),
                                 egui::Sense::hover(),
                             );
-                            ui.painter()
-                                .rect_filled(bar_rect, CornerRadius::same(99), p.card_hover);
+                            ui.painter().rect_filled(
+                                bar_rect,
+                                CornerRadius::same(99),
+                                p.card_hover,
+                            );
                             let fill_w = (bar_rect.width() * frac).max(10.0);
                             let fill_rect = egui::Rect::from_min_size(
                                 bar_rect.min,
@@ -312,4 +327,5 @@ pub fn show(app: &mut MilwhyApp, ctx: &egui::Context, p: &Palette, s: &Strings) 
                 });
             });
         });
+    crate::mascot::register_block_rect_ctx(ctx, dock_resp.response.rect);
 }

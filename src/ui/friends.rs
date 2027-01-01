@@ -597,6 +597,8 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, _s: &Strings) {
                 });
             }
 
+            crate::ui::extras::friends_extras(app, ui, p);
+
             ui.add_space(20.0);
         });
 }

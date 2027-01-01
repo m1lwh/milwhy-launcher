@@ -1,6 +1,8 @@
 pub mod accounts;
 pub mod bottom_dock;
 pub mod console;
+pub mod dev;
+pub mod extras;
 pub mod friends;
 pub mod home;
 pub mod icons;

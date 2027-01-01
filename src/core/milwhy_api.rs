@@ -5,8 +5,8 @@ use std::net::{SocketAddr, TcpStream};
 use std::sync::Mutex;
 use std::time::Duration;
 
-pub const MILWHY_API_URL: &str = "https://milwhy-launcher-api.onrender.com";
-pub const MILWHY_SITE_URL: &str = "https://m1lwh.github.io/milwhy-launcher/account.html";
+pub const MILWHY_API_URL: &str = "https://milwhy.lol";
+pub const MILWHY_SITE_URL: &str = "https://milwhy.lol/account.html";
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct ApiUser {
@@ -25,6 +25,160 @@ pub struct ApiUser {
     pub cape_animation_url: Option<String>,
     #[serde(default)]
     pub is_admin: bool,
+    #[serde(default)]
+    pub is_owner: bool,
+    #[serde(default)]
+    pub playtime_secs: u64,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+pub struct Achievement {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub category: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub unlocked: bool,
+    #[serde(default)]
+    pub progress: f64,
+    #[serde(default)]
+    pub current: u64,
+    #[serde(default)]
+    pub target: u64,
+    #[serde(default)]
+    pub unit: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+pub struct AchievementsResponse {
+    #[serde(default)]
+    pub achievements: Vec<Achievement>,
+    #[serde(default)]
+    pub unlocked_count: usize,
+    #[serde(default)]
+    pub total: usize,
+    #[serde(default)]
+    pub tenure_days: u64,
+    #[serde(default)]
+    pub playtime_secs: u64,
+    #[serde(default)]
+    pub is_owner: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+pub struct SyncState {
+    #[serde(default)]
+    pub theme: serde_json::Value,
+    #[serde(default)]
+    pub settings: serde_json::Value,
+    #[serde(default)]
+    pub updated_at: u64,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+pub struct SharedBuildCode {
+    #[serde(default)]
+    pub code: String,
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub uses: u64,
+    #[serde(default)]
+    pub created_at: u64,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+pub struct SharedBuildInfo {
+    #[serde(default)]
+    pub code: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub mc_version: String,
+    #[serde(default)]
+    pub loader: String,
+    #[serde(default)]
+    pub owner_name: String,
+    #[serde(default)]
+    pub is_owner: bool,
+    #[serde(default)]
+    pub build: serde_json::Value,
+    #[serde(default)]
+    pub uses: u64,
+    #[serde(default)]
+    pub created_at: u64,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+pub struct IncomingBuild {
+    #[serde(default)]
+    pub id: i64,
+    #[serde(default)]
+    pub sender_id: i64,
+    #[serde(default)]
+    pub sender_username: String,
+    #[serde(default)]
+    pub sender_uuid: String,
+    #[serde(default)]
+    pub sender_skin_url: Option<String>,
+    #[serde(default)]
+    pub sender_is_owner: bool,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub mc_version: String,
+    #[serde(default)]
+    pub loader: String,
+    #[serde(default)]
+    pub created_at: u64,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+pub struct IncomingBuildsResponse {
+    #[serde(default)]
+    pub incoming: Vec<IncomingBuild>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+pub struct ServerInvite {
+    #[serde(default)]
+    pub id: i64,
+    #[serde(default)]
+    pub sender_id: i64,
+    #[serde(default)]
+    pub target_id: i64,
+    #[serde(default)]
+    pub sender_username: String,
+    #[serde(default)]
+    pub target_username: String,
+    #[serde(default)]
+    pub sender_uuid: String,
+    #[serde(default)]
+    pub sender_skin_url: Option<String>,
+    #[serde(default)]
+    pub sender_is_owner: bool,
+    #[serde(default)]
+    pub host: String,
+    #[serde(default)]
+    pub port: u16,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub mc_version: String,
+    #[serde(default)]
+    pub created_at: u64,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+pub struct ServerInvitesResponse {
+    #[serde(default)]
+    pub incoming: Vec<ServerInvite>,
+    #[serde(default)]
+    pub outgoing: Vec<ServerInvite>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -327,6 +481,236 @@ pub fn reject_friend_request(api_url: &str, request_id: i64) -> Result<(), Strin
 
 pub fn delete_friend(api_url: &str, friend_id: i64) -> Result<(), String> {
     let url = format!("{}/friends/{}", clean_base(api_url), friend_id);
+    authorized(api_url, |access_token| {
+        ureq::delete(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", access_token))
+            .call()
+    })?;
+    Ok(())
+}
+
+pub fn fetch_achievements(api_url: &str) -> Result<AchievementsResponse, String> {
+    let url = format!("{}/me/achievements", clean_base(api_url));
+    let resp = authorized(api_url, |access_token| {
+        ureq::get(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", access_token))
+            .call()
+    })?;
+    resp.into_json::<AchievementsResponse>()
+        .map_err(|e| e.to_string())
+}
+
+pub fn update_playtime(api_url: &str, playtime_secs: u64) -> Result<AchievementsResponse, String> {
+    let url = format!("{}/me/playtime", clean_base(api_url));
+    let resp = authorized(api_url, |access_token| {
+        ureq::post(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", access_token))
+            .send_json(serde_json::json!({ "playtime_secs": playtime_secs }))
+    })?;
+    resp.into_json::<AchievementsResponse>()
+        .map_err(|e| e.to_string())
+}
+
+pub fn fetch_sync(api_url: &str) -> Result<SyncState, String> {
+    let url = format!("{}/me/sync", clean_base(api_url));
+    let resp = authorized(api_url, |access_token| {
+        ureq::get(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", access_token))
+            .call()
+    })?;
+    resp.into_json::<SyncState>().map_err(|e| e.to_string())
+}
+
+pub fn push_sync(
+    api_url: &str,
+    theme: serde_json::Value,
+    settings: serde_json::Value,
+) -> Result<SyncState, String> {
+    let url = format!("{}/me/sync", clean_base(api_url));
+    let resp = authorized(api_url, |access_token| {
+        ureq::request("PUT", &url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", access_token))
+            .send_json(serde_json::json!({
+                "theme": theme,
+                "settings": settings,
+            }))
+    })?;
+    resp.into_json::<SyncState>().map_err(|e| e.to_string())
+}
+
+pub fn share_build(
+    api_url: &str,
+    name: &str,
+    mc_version: &str,
+    loader: &str,
+    build: serde_json::Value,
+) -> Result<SharedBuildCode, String> {
+    let url = format!("{}/builds/share", clean_base(api_url));
+    let resp = authorized(api_url, |access_token| {
+        ureq::post(&url)
+            .timeout(Duration::from_secs(45))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", access_token))
+            .send_json(serde_json::json!({
+                "name": name,
+                "mc_version": mc_version,
+                "loader": loader,
+                "build": build,
+            }))
+    })?;
+    resp.into_json::<SharedBuildCode>()
+        .map_err(|e| e.to_string())
+}
+
+pub fn send_build_to_friend(
+    api_url: &str,
+    friend_id: i64,
+    name: &str,
+    mc_version: &str,
+    loader: &str,
+    build: serde_json::Value,
+) -> Result<String, String> {
+    let url = format!("{}/builds/send", clean_base(api_url));
+    let resp = authorized(api_url, |access_token| {
+        ureq::post(&url)
+            .timeout(Duration::from_secs(45))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", access_token))
+            .send_json(serde_json::json!({
+                "friend_id": friend_id,
+                "name": name,
+                "mc_version": mc_version,
+                "loader": loader,
+                "build": build,
+            }))
+    })?;
+    let v: serde_json::Value = resp.into_json().map_err(|e| e.to_string())?;
+    let target = v
+        .get("target_username")
+        .and_then(|x| x.as_str())
+        .unwrap_or("другу");
+    Ok(format!(
+        "Сборка отправлена другу: {}. Принять или отклонить её можно во вкладке «Сборки».",
+        target
+    ))
+}
+
+pub fn fetch_incoming_builds(api_url: &str) -> Result<Vec<IncomingBuild>, String> {
+    let url = format!("{}/builds/incoming", clean_base(api_url));
+    let resp = authorized(api_url, |access_token| {
+        ureq::get(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", access_token))
+            .call()
+    })?;
+    let data: IncomingBuildsResponse = resp.into_json().map_err(|e| e.to_string())?;
+    Ok(data.incoming)
+}
+
+pub fn accept_incoming_build(api_url: &str, share_id: i64) -> Result<SharedBuildInfo, String> {
+    let url = format!(
+        "{}/builds/incoming/{}/accept",
+        clean_base(api_url),
+        share_id
+    );
+    let resp = authorized(api_url, |access_token| {
+        ureq::post(&url)
+            .timeout(Duration::from_secs(20))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", access_token))
+            .send_string("")
+    })?;
+    resp.into_json::<SharedBuildInfo>()
+        .map_err(|e| e.to_string())
+}
+
+pub fn decline_incoming_build(api_url: &str, share_id: i64) -> Result<(), String> {
+    let url = format!(
+        "{}/builds/incoming/{}/decline",
+        clean_base(api_url),
+        share_id
+    );
+    authorized(api_url, |access_token| {
+        ureq::post(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", access_token))
+            .send_string("")
+    })?;
+    Ok(())
+}
+
+pub fn fetch_shared_build(api_url: &str, code: &str) -> Result<SharedBuildInfo, String> {
+    let url = format!(
+        "{}/builds/{}",
+        clean_base(api_url),
+        code.trim().to_uppercase()
+    );
+    let resp = ureq::get(&url)
+        .timeout(Duration::from_secs(20))
+        .set("User-Agent", "MilwhyLauncher/0.1")
+        .call()
+        .map_err(extract_error)?;
+    resp.into_json::<SharedBuildInfo>()
+        .map_err(|e| e.to_string())
+}
+
+pub fn fetch_server_invites(api_url: &str) -> Result<ServerInvitesResponse, String> {
+    let url = format!("{}/servers/invites", clean_base(api_url));
+    let resp = authorized(api_url, |access_token| {
+        ureq::get(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", access_token))
+            .call()
+    })?;
+    resp.into_json::<ServerInvitesResponse>()
+        .map_err(|e| e.to_string())
+}
+
+pub fn send_server_invite(
+    api_url: &str,
+    friend_id: i64,
+    host: &str,
+    port: u16,
+    name: &str,
+    mc_version: &str,
+) -> Result<String, String> {
+    let url = format!("{}/servers/invites", clean_base(api_url));
+    let resp = authorized(api_url, |access_token| {
+        ureq::post(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", access_token))
+            .send_json(serde_json::json!({
+                "friend_id": friend_id,
+                "host": host,
+                "port": port,
+                "name": name,
+                "mc_version": mc_version,
+            }))
+    })?;
+    let v: serde_json::Value = resp.into_json().map_err(|e| e.to_string())?;
+    let target = v
+        .get("target_username")
+        .and_then(|x| x.as_str())
+        .unwrap_or("другу");
+    Ok(format!("Приглашение отправлено: {}", target))
+}
+
+pub fn delete_server_invite(api_url: &str, invite_id: i64) -> Result<(), String> {
+    let url = format!("{}/servers/invites/{}", clean_base(api_url), invite_id);
     authorized(api_url, |access_token| {
         ureq::delete(&url)
             .timeout(Duration::from_secs(15))

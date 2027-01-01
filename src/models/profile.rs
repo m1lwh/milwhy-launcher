@@ -2,6 +2,48 @@ use crate::models::version::ModLoader;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct MigrationReport {
+    #[serde(default)]
+    pub source: String,
+    #[serde(default)]
+    pub source_instance: String,
+    #[serde(default)]
+    pub mc_version: String,
+    #[serde(default)]
+    pub loader: String,
+    #[serde(default)]
+    pub imported_at: u64,
+    #[serde(default)]
+    pub worlds: usize,
+    #[serde(default)]
+    pub mods: usize,
+    #[serde(default)]
+    pub resourcepacks: usize,
+    #[serde(default)]
+    pub shaderpacks: usize,
+    #[serde(default)]
+    pub configs: usize,
+    #[serde(default)]
+    pub skipped: usize,
+    #[serde(default)]
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct BuildHistoryEntry {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub created_at: u64,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub archive_path: String,
+    #[serde(default)]
+    pub summary: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProfileOverrides {
     pub id: String,
@@ -33,6 +75,8 @@ pub struct ProfileOverrides {
     pub custom_icon_path: Option<String>,
     #[serde(default)]
     pub playtime_secs: u64,
+    #[serde(default)]
+    pub migration_report: Option<MigrationReport>,
 }
 
 impl ProfileOverrides {
@@ -53,6 +97,7 @@ impl ProfileOverrides {
             custom_game_dir: None,
             custom_icon_path: None,
             playtime_secs: 0,
+            migration_report: None,
         }
     }
 
@@ -92,6 +137,8 @@ pub struct BuildFolder {
 pub struct ProfilesStore {
     pub profiles: HashMap<String, ProfileOverrides>,
     pub folders: Vec<BuildFolder>,
+    #[serde(default)]
+    pub build_history: HashMap<String, Vec<BuildHistoryEntry>>,
 }
 
 impl ProfilesStore {

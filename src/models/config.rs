@@ -1,3 +1,4 @@
+use crate::mascot::season::Season;
 use crate::models::account::{Account, AccountType};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -126,12 +127,7 @@ impl Default for CustomTheme {
 
 impl CustomTheme {
     pub fn active_colors(&self) -> Vec<[u8; 3]> {
-        let mut out: Vec<[u8; 3]> = self
-            .colors
-            .iter()
-            .copied()
-            .take(MAX_THEME_COLORS)
-            .collect();
+        let mut out: Vec<[u8; 3]> = self.colors.iter().copied().take(MAX_THEME_COLORS).collect();
         if out.is_empty() {
             out.push(self.accent);
         }
@@ -175,6 +171,162 @@ fn default_true() -> bool {
     true
 }
 
+/// Selectable mascot character. Both variants share the movement, animation,
+/// sizing, and interaction pipeline while loading their own seasonal artwork.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum MascotCharacter {
+    #[default]
+    MilwyFox,
+    Amogus,
+}
+
+impl MascotCharacter {
+    pub fn is_available(self) -> bool {
+        true
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum MascotSize {
+    /// Ultra small.
+    Small,
+    /// Small (the previous Small size).
+    Medium,
+    /// Medium (the previous Medium size, also the default).
+    #[default]
+    Large,
+}
+
+impl MascotSize {
+    /// Source-canvas height in logical pixels. The visible fox is about 80-90%
+    /// of this (the rest is transparent margin of the 256x256 canvas).
+    /// The scale was shifted down by one step on request: Small is ultra
+    /// small, Medium is the old Small and Large is the old Medium.
+    pub fn canvas_px(self) -> f32 {
+        match self {
+            MascotSize::Small => 46.0,
+            MascotSize::Medium => 64.0,
+            MascotSize::Large => 88.0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum MascotSpeed {
+    Slow,
+    #[default]
+    Normal,
+    Fast,
+}
+
+impl MascotSpeed {
+    /// Calm walking speed in logical pixels per second. The walk animation is
+    /// phase-locked to travelled distance, so the speed setting only changes
+    /// how far the fox strolls in the same stride rhythm.
+    pub fn px_per_sec(self) -> f32 {
+        match self {
+            // The visible labels stay "Slow / Normal / Fast", but the whole
+            // scale was shifted up: Slow = old Normal, Normal = old Fast,
+            // Fast = an extra brisk pace.
+            MascotSpeed::Slow => 34.0,
+            MascotSpeed::Normal => 50.0,
+            MascotSpeed::Fast => 76.0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MascotConfig {
+    pub character: MascotCharacter,
+    pub enabled: bool,
+    pub size: MascotSize,
+    pub speed: MascotSpeed,
+    pub autonomous: bool,
+    pub interactive: bool,
+    pub opacity: f32,
+    /// Normalized position inside the launcher window (0..1). None = default rest zone.
+    pub pos_x: Option<f32>,
+    pub pos_y: Option<f32>,
+    /// Manual mascot season chosen in the owner-only DEV section. `None` =
+    /// automatic season from the local date. Applied only for the owner account.
+    #[serde(default)]
+    pub dev_season: Option<Season>,
+}
+
+impl Default for MascotConfig {
+    fn default() -> Self {
+        Self {
+            character: MascotCharacter::MilwyFox,
+            enabled: true,
+            size: MascotSize::Large,
+            speed: MascotSpeed::Normal,
+            autonomous: true,
+            interactive: true,
+            opacity: 1.0,
+            pos_x: None,
+            pos_y: None,
+            dev_season: None,
+        }
+    }
+}
+
+impl MascotConfig {
+    pub fn effective_opacity(&self) -> f32 {
+        if self.opacity.is_finite() {
+            self.opacity.clamp(0.2, 1.0)
+        } else {
+            1.0
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ServerFavorite {
+    pub name: String,
+    pub host: String,
+    pub port: u16,
+    pub mc_version: String,
+    #[serde(default)]
+    pub added_at: u64,
+}
+
+impl Default for ServerFavorite {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            host: String::new(),
+            port: 25565,
+            mc_version: String::new(),
+            added_at: 0,
+        }
+    }
+}
+
+impl ServerFavorite {
+    pub fn display_name(&self) -> &str {
+        let name = self.name.trim();
+        if name.is_empty() {
+            &self.host
+        } else {
+            name
+        }
+    }
+
+    pub fn address(&self) -> String {
+        let host = self.host.trim();
+        if self.port == 25565 {
+            host.to_string()
+        } else {
+            format!("{}:{}", host, self.port)
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LauncherConfig {
@@ -212,9 +364,26 @@ pub struct LauncherConfig {
     pub filters: VersionFilters,
     pub compact_sidebar: bool,
     pub animated_banner: bool,
+    #[serde(default = "default_true")]
+    pub winter_snow_enabled: bool,
     pub custom_theme: CustomTheme,
+    pub mascot: MascotConfig,
     pub first_run_done: bool,
     pub suppress_perf_warning: bool,
+    #[serde(default = "default_true")]
+    pub backup_before_updates: bool,
+    #[serde(default = "default_backup_keep")]
+    pub backup_keep: u32,
+    #[serde(default)]
+    pub cloud_sync_enabled: bool,
+    #[serde(default)]
+    pub last_cloud_sync_at: u64,
+    #[serde(default)]
+    pub favorite_servers: Vec<ServerFavorite>,
+}
+
+fn default_backup_keep() -> u32 {
+    6
 }
 
 impl Default for LauncherConfig {
@@ -257,9 +426,16 @@ impl Default for LauncherConfig {
             filters: VersionFilters::default(),
             compact_sidebar: false,
             animated_banner: true,
+            winter_snow_enabled: true,
             custom_theme: CustomTheme::default(),
+            mascot: MascotConfig::default(),
             first_run_done: false,
             suppress_perf_warning: false,
+            backup_before_updates: true,
+            backup_keep: 6,
+            cloud_sync_enabled: false,
+            last_cloud_sync_at: 0,
+            favorite_servers: Vec::new(),
         }
     }
 }

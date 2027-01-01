@@ -24,15 +24,16 @@ pub fn show(app: &mut MilwhyApp, ctx: &egui::Context, p: &Palette, s: &Strings) 
                     Page::Versions => s.nav_versions,
                     Page::Friends => s.nav_friends,
                     Page::Accounts => s.nav_accounts,
-                    Page::Mods => app
-                        .cfg
-                        .selected_version
-                        .as_deref()
-                        .unwrap_or(s.nav_builds),
+                    Page::Mods => app.cfg.selected_version.as_deref().unwrap_or(s.nav_builds),
                     Page::Console => s.nav_console,
                     Page::Settings => s.nav_settings,
+                    Page::Dev => s.nav_dev,
                 };
-                ui.label(egui::RichText::new(title).font(bold_font(16.0)).color(p.text));
+                ui.label(
+                    egui::RichText::new(title)
+                        .font(bold_font(16.0))
+                        .color(p.text),
+                );
 
                 ui.add_space(6.0);
                 let (dot_col, tip) = if app.syncing_manifest {
@@ -76,10 +77,9 @@ pub fn show(app: &mut MilwhyApp, ctx: &egui::Context, p: &Palette, s: &Strings) 
                                         egui::Sense::hover(),
                                     );
                                     let (bic, bcol) = match acc.account_type {
-                                        AccountType::ElyBy => (
-                                            Icon::ElyBy,
-                                            egui::Color32::from_rgb(26, 179, 148),
-                                        ),
+                                        AccountType::ElyBy => {
+                                            (Icon::ElyBy, egui::Color32::from_rgb(26, 179, 148))
+                                        }
                                         AccountType::Microsoft => (Icon::Microsoft, p.info),
                                         AccountType::Milwhy => (Icon::Milwhy, p.accent),
                                         AccountType::Offline => (Icon::Offline, p.text_muted),

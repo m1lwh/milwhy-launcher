@@ -67,7 +67,11 @@ pub fn fetch_fabric_games() -> Result<Vec<LoaderCatalogEntry>, String> {
             mc_version: g.version,
             loader_version: String::new(),
             stable: g.stable,
-            badge: if g.stable { "STABLE".into() } else { "SNAP".into() },
+            badge: if g.stable {
+                "STABLE".into()
+            } else {
+                "SNAP".into()
+            },
             extra: String::new(),
         })
         .collect())
@@ -85,7 +89,11 @@ pub fn fetch_quilt_games() -> Result<Vec<LoaderCatalogEntry>, String> {
             mc_version: g.version,
             loader_version: String::new(),
             stable: g.stable,
-            badge: if g.stable { "STABLE".into() } else { "SNAP".into() },
+            badge: if g.stable {
+                "STABLE".into()
+            } else {
+                "SNAP".into()
+            },
             extra: String::new(),
         })
         .collect())
@@ -149,12 +157,11 @@ pub fn install_quilt_profile(
 }
 
 pub fn fetch_forge_catalog() -> Result<Vec<LoaderCatalogEntry>, String> {
-    let resp = ureq::get(
-        "https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json",
-    )
-    .set("User-Agent", "MilwhyLauncher/0.1")
-    .call()
-    .map_err(|e| format!("Forge API: {}", e))?;
+    let resp =
+        ureq::get("https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json")
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .call()
+            .map_err(|e| format!("Forge API: {}", e))?;
     let data: ForgePromosResp = resp.into_json().map_err(|e| e.to_string())?;
 
     let mut by_mc: HashMap<String, (Option<String>, Option<String>)> = HashMap::new();
@@ -189,12 +196,11 @@ pub fn fetch_forge_catalog() -> Result<Vec<LoaderCatalogEntry>, String> {
 }
 
 pub fn fetch_neoforge_catalog() -> Result<Vec<LoaderCatalogEntry>, String> {
-    let resp = ureq::get(
-        "https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge",
-    )
-    .set("User-Agent", "MilwhyLauncher/0.1")
-    .call()
-    .map_err(|e| format!("NeoForge API: {}", e))?;
+    let resp =
+        ureq::get("https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge")
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .call()
+            .map_err(|e| format!("NeoForge API: {}", e))?;
     let data: NeoForgeVersionsResp = resp.into_json().map_err(|e| e.to_string())?;
 
     let mut entries: Vec<LoaderCatalogEntry> = data
@@ -208,7 +214,11 @@ pub fn fetch_neoforge_catalog() -> Result<Vec<LoaderCatalogEntry>, String> {
                 mc_version: mc,
                 loader_version: ver,
                 stable,
-                badge: if stable { "STABLE".into() } else { "BETA".into() },
+                badge: if stable {
+                    "STABLE".into()
+                } else {
+                    "BETA".into()
+                },
                 extra: String::new(),
             }
         })
@@ -307,9 +317,10 @@ pub fn install_forge_via_installer(
         mc = mc_version,
         fv = forge_version
     );
-    let tmp_jar = game_dir
-        .join("downloads")
-        .join(format!("forge-{}-{}-installer.jar", mc_version, forge_version));
+    let tmp_jar = game_dir.join("downloads").join(format!(
+        "forge-{}-{}-installer.jar",
+        mc_version, forge_version
+    ));
     download_to_file(&url, &tmp_jar)?;
     run_java_installer(java_bin, &tmp_jar, game_dir)?;
     Ok(format!("{}-forge-{}", mc_version, forge_version))
@@ -373,7 +384,11 @@ fn download_to_file(url: &str, dest: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn run_java_installer(java_bin: &Path, installer_jar: &Path, game_dir: &Path) -> Result<(), String> {
+fn run_java_installer(
+    java_bin: &Path,
+    installer_jar: &Path,
+    game_dir: &Path,
+) -> Result<(), String> {
     let output = Command::new(java_bin)
         .arg("-jar")
         .arg(installer_jar)
@@ -417,7 +432,11 @@ fn infer_mc_from_neoforge(nf_ver: &str) -> String {
 fn compare_mc_versions_desc(a: &str, b: &str) -> std::cmp::Ordering {
     let parse = |s: &str| -> Vec<u32> {
         s.split('.')
-            .map(|p| p.chars().take_while(|c| c.is_ascii_digit()).collect::<String>())
+            .map(|p| {
+                p.chars()
+                    .take_while(|c| c.is_ascii_digit())
+                    .collect::<String>()
+            })
             .map(|num| num.parse::<u32>().unwrap_or(0))
             .collect()
     };

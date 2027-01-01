@@ -16,7 +16,7 @@ public final class MilwhyAgent {
         exposeClassesToGameLoaders(inst);
         String base = args == null ? "" : args.trim();
         if (base.isEmpty()) {
-            base = "https://milwhy-launcher-api.onrender.com";
+            base = "https://milwhy.lol";
         }
         if (!base.startsWith("http://") && !base.startsWith("https://")) {
             base = "https://" + base;

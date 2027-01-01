@@ -54,7 +54,10 @@ pub fn build_icons_cache_dir() -> PathBuf {
     data_dir().join("build_icons")
 }
 
-pub fn import_build_icon(build_id: &str, src: &Path) -> Result<(String, usize, usize, Vec<u8>), String> {
+pub fn import_build_icon(
+    build_id: &str,
+    src: &Path,
+) -> Result<(String, usize, usize, Vec<u8>), String> {
     let bytes = fs::read(src).map_err(|e| format!("Не удалось прочитать иконку: {}", e))?;
     let img = image::load_from_memory(&bytes)
         .map_err(|e| format!("Неподдерживаемый формат изображения: {}", e))?
@@ -74,7 +77,12 @@ pub fn import_build_icon(build_id: &str, src: &Path) -> Result<(String, usize, u
         .collect();
     let dest = dir.join(format!("{}.png", safe_id));
     resized.save(&dest).map_err(|e| e.to_string())?;
-    Ok((dest.to_string_lossy().to_string(), 96, 96, resized.into_raw()))
+    Ok((
+        dest.to_string_lossy().to_string(),
+        96,
+        96,
+        resized.into_raw(),
+    ))
 }
 
 pub fn pick_image_file() -> Option<PathBuf> {
@@ -85,6 +93,28 @@ pub fn pick_image_file() -> Option<PathBuf> {
                 "--file-selection",
                 "--title=Выберите фото профиля",
                 "--file-filter=Изображения | *.png *.jpg *.jpeg *.PNG *.JPG *.JPEG",
+            ])
+            .output()
+            .ok()?;
+        if out.status.success() {
+            let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if !s.is_empty() {
+                return Some(PathBuf::from(s));
+            }
+        }
+    }
+    None
+}
+
+pub fn pick_archive_file() -> Option<PathBuf> {
+    #[cfg(target_os = "linux")]
+    {
+        let out = std::process::Command::new("zenity")
+            .args([
+                "--file-selection",
+                "--title=Выберите архив сборки",
+                "--file-filter=Сборки Minecraft | *.mrpack *.zip *.MRPACK *.ZIP",
+                "--file-filter=Все файлы | *",
             ])
             .output()
             .ok()?;
@@ -125,7 +155,10 @@ pub fn pick_texture_file(kind: &str) -> Option<PathBuf> {
     None
 }
 
-pub fn import_custom_avatar(account_id: &str, src: &Path) -> Result<(String, usize, usize, Vec<u8>), String> {
+pub fn import_custom_avatar(
+    account_id: &str,
+    src: &Path,
+) -> Result<(String, usize, usize, Vec<u8>), String> {
     let bytes = fs::read(src).map_err(|e| format!("Не удалось прочитать фото: {}", e))?;
     let img = image::load_from_memory(&bytes)
         .map_err(|e| format!("Неподдерживаемый формат фото: {}", e))?
@@ -145,7 +178,12 @@ pub fn import_custom_avatar(account_id: &str, src: &Path) -> Result<(String, usi
         .collect();
     let dest = dir.join(format!("{}.png", safe_id));
     resized.save(&dest).map_err(|e| e.to_string())?;
-    Ok((dest.to_string_lossy().to_string(), 96, 96, resized.into_raw()))
+    Ok((
+        dest.to_string_lossy().to_string(),
+        96,
+        96,
+        resized.into_raw(),
+    ))
 }
 
 pub fn load_avatar_rgba(path: &Path) -> Option<(usize, usize, Vec<u8>)> {
