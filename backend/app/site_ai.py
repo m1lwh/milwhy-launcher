@@ -269,7 +269,7 @@ async def ask_monitor_ai(
     mods_text = ", ".join(mods_list) if mods_list else "список не передан"
 
     prompt = (
-        "Ты встроенный анализатор производительности и крашей Milwhy Launcher (milwhy_ai).\n"
+        "Ты встроенный анализатор производительности и крашей Milwhy Launcher (Milwhy AI).\n"
         "Игрок закрыл сессию Minecraft и ждёт понятный отчёт на русском языке И набор умных кнопок действий под конкретную ситуацию.\n"
         "Не используй длинное и среднее тире, заменяй их обычным дефисом. Без воды.\n\n"
         "Верни СТРОГО валидный JSON-объект без markdown-блоков:\n"
@@ -309,7 +309,7 @@ async def ask_monitor_ai(
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
         "generationConfig": {
             "temperature": 0.25,
-            "maxOutputTokens": 1200,
+            "maxOutputTokens": 2048,
             "topP": 0.9,
             "responseMimeType": "application/json",
         },
@@ -330,19 +330,19 @@ async def ask_monitor_ai(
                     data = resp.json()
                     candidates = data.get("candidates") or []
                     if not candidates:
-                        return None, [], "milwhy_ai вернул пустой ответ."
+                        return None, [], "Milwhy AI вернул пустой ответ."
                     parts = candidates[0].get("content", {}).get("parts", [])
                     raw_text = "".join(str(p.get("text", "")) for p in parts)
                     analysis, actions = _parse_monitor_ai_response(raw_text)
                     if not analysis:
-                        return None, [], "milwhy_ai вернул пустой отчёт."
+                        return None, [], "Milwhy AI вернул пустой отчёт."
                     return analysis, actions, None
                 logger.warning("Gemini monitor returned %s for %s", resp.status_code, model)
                 if resp.status_code not in (400, 404):
                     break
     except Exception as exc:
         logger.warning("Gemini monitor error: %s", type(exc).__name__)
-    return None, [], "Не удалось получить анализ от milwhy_ai. Попробуйте позже."
+    return None, [], "Не удалось получить анализ от Milwhy AI. Попробуйте позже."
 
 
 async def ask_plus_chat(
@@ -352,13 +352,13 @@ async def ask_plus_chat(
 ) -> tuple[str | None, str | None]:
     key = settings.gemini_monitor_api_key or settings.gemini_api_key
     if not key:
-        return None, "milwhy_ai временно недоступен: ключ не настроен на сервере."
+        return None, "Milwhy AI временно недоступен: ключ не настроен на сервере."
     clean_msg = sanitize_input(message)
     if not clean_msg:
         return "Напиши вопрос про Minecraft, сборку, моды или лаунчер.", None
 
     system_text = (
-        "Ты milwhy_ai, встроенный ИИ-помощник внутри Milwhy Launcher.\n"
+        "Ты Milwhy AI, встроенный ИИ-помощник внутри Milwhy Launcher.\n"
         "Помогай игрокам с Minecraft, сборками, модами, крашами, логами, оптимизацией FPS, "
         "настройкой Java/памяти и функциями Milwhy Launcher.\n"
         "Отвечай по-русски, понятно и по делу. Не используй длинное и среднее тире, заменяй дефисом. "
@@ -397,16 +397,16 @@ async def ask_plus_chat(
                     data = resp.json()
                     candidates = data.get("candidates") or []
                     if not candidates:
-                        return None, "milwhy_ai вернул пустой ответ."
+                        return None, "Milwhy AI вернул пустой ответ."
                     parts = candidates[0].get("content", {}).get("parts", [])
                     text = "".join(str(p.get("text", "")) for p in parts)
                     text = text.replace("—", "-").replace("–", "-").strip()
                     if not text:
-                        return None, "milwhy_ai вернул пустой ответ."
+                        return None, "Milwhy AI вернул пустой ответ."
                     return text, None
-                logger.warning("milwhy_ai chat returned %s for %s", resp.status_code, model)
+                logger.warning("Milwhy AI chat returned %s for %s", resp.status_code, model)
                 if resp.status_code not in (400, 404):
                     break
     except Exception as exc:
-        logger.warning("milwhy_ai chat error: %s", type(exc).__name__)
-    return None, "Не удалось получить ответ от milwhy_ai. Попробуйте позже."
+        logger.warning("Milwhy AI chat error: %s", type(exc).__name__)
+    return None, "Не удалось получить ответ от Milwhy AI. Попробуйте позже."

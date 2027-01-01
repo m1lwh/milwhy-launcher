@@ -260,6 +260,7 @@ class Database:
                 conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS has_plus INTEGER NOT NULL DEFAULT 0")
                 conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS plus_until INTEGER")
                 conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS plus_lifetime INTEGER NOT NULL DEFAULT 0")
+                conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS plus_tier TEXT NOT NULL DEFAULT ''")
                 conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS monitor_trial_used INTEGER NOT NULL DEFAULT 0")
                 conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS plus_ai_used INTEGER NOT NULL DEFAULT 0")
                 conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS plus_ai_reset_at INTEGER")
@@ -283,6 +284,8 @@ class Database:
                     conn.execute("ALTER TABLE users ADD COLUMN plus_until INTEGER")
                 if "plus_lifetime" not in cols:
                     conn.execute("ALTER TABLE users ADD COLUMN plus_lifetime INTEGER NOT NULL DEFAULT 0")
+                if "plus_tier" not in cols:
+                    conn.execute("ALTER TABLE users ADD COLUMN plus_tier TEXT NOT NULL DEFAULT ''")
                 if "monitor_trial_used" not in cols:
                     conn.execute("ALTER TABLE users ADD COLUMN monitor_trial_used INTEGER NOT NULL DEFAULT 0")
                 if "plus_ai_used" not in cols:

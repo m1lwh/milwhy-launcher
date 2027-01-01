@@ -54,9 +54,11 @@
         statusEl.textContent = "Статус: OWNER (полный доступ активен)";
       } else if (user.has_plus) {
         var used = Number(user.plus_ai_used) || 0;
-        var lim = Number(user.plus_ai_limit) || 100;
+        var isUnlimited = Boolean(user.plus_lifetime || user.plus_ai_unlimited);
+        var lim = Number(user.plus_ai_limit) || (user.plus_tier === "year" ? 500 : 100);
         var period = user.plus_lifetime ? "Навсегда" : user.plus_until ? "до " + formatDate(user.plus_until) : "активен";
-        statusEl.textContent = "Статус: PLUS (" + period + ") · Чат ИИ: " + used + "/" + lim + " в нед.";
+        var quota = isUnlimited ? "безлимит" : (used + "/" + lim + " в нед.");
+        statusEl.textContent = "Статус: PLUS (" + period + ") · Чат ИИ: " + quota;
       } else {
         statusEl.textContent = "Статус: PLUS пока не активен";
       }

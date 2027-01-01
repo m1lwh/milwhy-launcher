@@ -257,8 +257,33 @@ def _cape_animation_url(row: dict[str, Any]) -> str | None:
     return f"{settings.public_base_url}/users/{row['uuid']}/cape.gif?v={int(row.get('cape_version') or 0)}"
 
 
+PLUS_AI_LIMITS_BY_TIER: dict[str, int | None] = {
+    "month": 100,
+    "year": 500,
+    "lifetime": None,
+}
 PLUS_AI_TOTAL_LIMIT = 100
 PLUS_AI_RESET_PERIOD_SEC = 7 * 86400
+
+
+def _effective_plus_tier(row: dict[str, Any]) -> str:
+    if _is_owner_user(row) or bool(int(row.get("plus_lifetime") or 0)):
+        return "lifetime"
+    if not _has_active_plus(row):
+        return ""
+    stored = str(row.get("plus_tier") or "").strip().lower()
+    if stored in ("year", "month"):
+        return stored
+    return "month"
+
+
+def _plus_ai_limit_for_user(row: dict[str, Any]) -> int | None:
+    tier = _effective_plus_tier(row)
+    if tier == "lifetime":
+        return None
+    if tier == "year":
+        return PLUS_AI_LIMITS_BY_TIER["year"]
+    return PLUS_AI_LIMITS_BY_TIER["month"]
 
 
 def _normalize_plus_ai_quota(row: dict[str, Any], persist: bool = True) -> tuple[int, int]:
@@ -280,6 +305,9 @@ def _public_user(row: dict[str, Any]) -> dict[str, Any]:
     skin_url = storage.public_url(row.get("skin_key"), int(row.get("skin_version") or 0))
     ai_used, ai_reset_at = _normalize_plus_ai_quota(row, persist=False)
     is_life = _is_owner_user(row) or bool(int(row.get("plus_lifetime") or 0))
+    eff_tier = _effective_plus_tier(row)
+    ai_limit = _plus_ai_limit_for_user(row)
+    ai_unlimited = _is_owner_user(row) or ai_limit is None
     return {
         "id": row["id"],
         "uuid": row["uuid"],
@@ -293,9 +321,11 @@ def _public_user(row: dict[str, Any]) -> dict[str, Any]:
         "is_owner": _is_owner_user(row),
         "has_plus": _has_active_plus(row),
         "plus_lifetime": is_life,
+        "plus_tier": eff_tier,
         "plus_until": None if is_life else row.get("plus_until"),
         "plus_ai_used": ai_used,
-        "plus_ai_limit": PLUS_AI_TOTAL_LIMIT,
+        "plus_ai_limit": 0 if ai_unlimited else ai_limit,
+        "plus_ai_unlimited": ai_unlimited,
         "plus_ai_reset_at": ai_reset_at,
         "playtime_secs": int(row.get("playtime_secs") or 0),
         "created_at": row["created_at"],
@@ -661,34 +691,37 @@ async def plus_ai_chat(
     if not is_owner and not has_plus:
         raise HTTPException(
             status_code=403,
-            detail="Чат с milwhy_ai доступен только с подпиской Plus",
+            detail="Чат с Milwhy AI доступен только с подпиской Plus",
         )
     _, reset_at = _normalize_plus_ai_quota(user, persist=True)
-    if not is_owner:
+    ai_limit = _plus_ai_limit_for_user(user)
+    is_unlimited = is_owner or ai_limit is None
+    if not is_unlimited:
         reserved = db.execute(
             "UPDATE users SET plus_ai_used = plus_ai_used + 1 WHERE id = %s AND plus_ai_used < %s",
-            (uid, PLUS_AI_TOTAL_LIMIT),
+            (uid, ai_limit),
         )
         if not reserved:
             raise HTTPException(
                 status_code=429,
-                detail=f"Недельный лимит сообщений PLUS ({PLUS_AI_TOTAL_LIMIT}) исчерпан. Он сбросится автоматически через 7 дней.",
+                detail=f"Недельный лимит сообщений PLUS ({ai_limit}) исчерпан. Он сбросится автоматически через 7 дней.",
             )
     answer, err = await ask_plus_chat(body.message, body.context, body.history)
     if err or not answer:
-        if not is_owner:
+        if not is_unlimited:
             db.execute(
                 "UPDATE users SET plus_ai_used = CASE WHEN plus_ai_used > 0 THEN plus_ai_used - 1 ELSE 0 END WHERE id = %s",
                 (uid,),
             )
-        raise HTTPException(status_code=503, detail=err or "milwhy_ai временно недоступен.")
+        raise HTTPException(status_code=503, detail=err or "Milwhy AI временно недоступен.")
     row = db.query_one("SELECT plus_ai_used, plus_ai_reset_at FROM users WHERE id = %s", (uid,))
     used_now = int((row or {}).get("plus_ai_used") or 0)
     reset_now = int((row or {}).get("plus_ai_reset_at") or reset_at)
     return {
         "answer": answer,
         "plus_ai_used": used_now,
-        "plus_ai_limit": PLUS_AI_TOTAL_LIMIT,
+        "plus_ai_limit": 0 if is_unlimited else ai_limit,
+        "plus_ai_unlimited": is_unlimited,
         "plus_ai_reset_at": reset_now,
     }
 
@@ -779,19 +812,23 @@ def _process_donations_for_plus(items: list[dict[str, Any]]) -> list[dict[str, A
         already_lifetime = bool(int(user.get("plus_lifetime") or 0))
         if duration_days is None or already_lifetime:
             db.execute(
-                "UPDATE users SET has_plus = 1, plus_lifetime = 1, plus_until = NULL WHERE id = %s",
-                (uid,),
+                "UPDATE users SET has_plus = 1, plus_lifetime = 1, plus_tier = %s, plus_until = NULL WHERE id = %s",
+                ("lifetime", uid),
             )
             effective_tier = "lifetime"
         else:
             current_until = int(user.get("plus_until") or 0)
+            existing_tier = str(user.get("plus_tier") or "").strip().lower()
             base_ts = current_until if current_until > now else now
             new_until = base_ts + duration_days * 86400
+            if existing_tier == "year" and current_until > now and tier_slug == "month":
+                effective_tier = "year"
+            else:
+                effective_tier = tier_slug
             db.execute(
-                "UPDATE users SET has_plus = 1, plus_until = %s WHERE id = %s",
-                (new_until, uid),
+                "UPDATE users SET has_plus = 1, plus_tier = %s, plus_until = %s WHERE id = %s",
+                (effective_tier, new_until, uid),
             )
-            effective_tier = tier_slug
         status_code = f"activated_{effective_tier}"
         db.execute(
             "INSERT INTO processed_donations (donation_id, user_id, matched_username, donor_name, amount, currency, status, processed_at) "
@@ -851,18 +888,25 @@ async def check_plus_donation(
                 if matched_tier is None or tier_rank.get(cand, 0) > tier_rank.get(matched_tier, 0):
                     matched_tier = cand
     if active:
+        eff_tier = _effective_plus_tier(refreshed_user)
         if is_life:
             msg = "Подписка PLUS (Навсегда) активна на вашем аккаунте Milwhy!"
         elif matched_tier in PLUS_TIER_LABELS:
             msg = f"Подписка PLUS ({PLUS_TIER_LABELS[matched_tier]}) активна на вашем аккаунте Milwhy!"
+        elif eff_tier in PLUS_TIER_LABELS:
+            msg = f"Подписка PLUS ({PLUS_TIER_LABELS[eff_tier]}) активна на вашем аккаунте Milwhy!"
         else:
             msg = "Подписка PLUS активна на вашем аккаунте Milwhy!"
+        ai_limit = _plus_ai_limit_for_user(refreshed_user)
+        ai_unlimited = is_life or ai_limit is None
         return {
             "status": "activated",
             "has_plus": True,
             "plus_lifetime": is_life,
-            "plus_tier": "lifetime" if is_life else matched_tier,
+            "plus_tier": "lifetime" if is_life else (matched_tier or eff_tier),
             "plus_until": None if is_life else refreshed_user.get("plus_until"),
+            "plus_ai_limit": 0 if ai_unlimited else ai_limit,
+            "plus_ai_unlimited": ai_unlimited,
             "message": msg,
         }
     return {
