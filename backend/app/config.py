@@ -73,6 +73,12 @@ class Settings:
 
         self.admin_username: str = os.getenv("ADMIN_USERNAME", "m1lwh").strip().lower()
 
+        self.gemini_api_key: str = os.getenv("GEMINI_API_KEY", "").strip()
+        self.gemini_model: str = (
+            os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
+            or "gemini-3.5-flash-lite"
+        )
+
         self.donation_alerts_token: str = os.getenv("DONATION_ALERTS_TOKEN", "").strip()
         self.donation_alerts_cache_sec: int = max(
             15, int(os.getenv("DONATION_ALERTS_CACHE_SEC", "60"))

@@ -53,6 +53,7 @@ from .skins import (
 )
 from .steve import build_steve_png
 from .storage import storage
+from .site_ai import ask_site_ai
 from .ws import presence_hub
 from . import yggdrasil
 
@@ -147,6 +148,10 @@ class BuildSendBody(BaseModel):
     mc_version: str = Field(default="", max_length=40)
     loader: str = Field(default="", max_length=24)
     build: dict[str, Any]
+
+
+class SiteAiChatBody(BaseModel):
+    message: str = Field(min_length=1, max_length=1200)
 
 
 class ServerInviteBody(BaseModel):
@@ -480,6 +485,15 @@ async def _fetch_donations() -> list[dict[str, Any]] | None:
             if attempt + 1 < attempts:
                 await asyncio.sleep(0.6)
     return None
+
+
+@app.post("/ai/chat")
+async def site_ai_chat(body: SiteAiChatBody, request: Request) -> dict[str, str]:
+    ip = _client_ip(request)
+    if not rate_limiter.allow(f"siteai:ip:{ip}", 12, 300):
+        raise HTTPException(status_code=429, detail="Слишком много запросов. Попробуй чуть позже.")
+    answer, source = await ask_site_ai(body.message)
+    return {"answer": answer, "source": source}
 
 
 @app.get("/donations/recent")
