@@ -189,7 +189,17 @@
   if (payBtn) {
     payBtn.addEventListener("click", function (ev) {
       ev.preventDefault();
+      ev.stopPropagation();
       openPayModal();
+    });
+  } else {
+    document.addEventListener("click", function (ev) {
+      var target = ev.target && ev.target.closest ? ev.target.closest("#plus-pay-btn") : null;
+      if (target) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        openPayModal();
+      }
     });
   }
   if (modalGoBtn) {
