@@ -1,7 +1,10 @@
+import logging
 import os
 import secrets
 from pathlib import Path
 from urllib.parse import urlsplit
+
+logger = logging.getLogger("milwhy.config")
 
 
 def _env_bool(name: str, default: bool) -> bool:
@@ -18,6 +21,7 @@ class Settings:
         if not raw_secret:
             raw_secret = secrets.token_hex(32)
             self.ephemeral_secret = True
+            logger.warning("JWT_SECRET is not set: using ephemeral secret (sessions reset on restart)")
         self.jwt_secret: str = raw_secret
         self.jwt_algo: str = "HS256"
         self.access_token_ttl_sec: int = int(os.getenv("ACCESS_TOKEN_TTL_SEC", "1200"))
@@ -74,6 +78,9 @@ class Settings:
         self.admin_username: str = os.getenv("ADMIN_USERNAME", "m1lwh").strip().lower()
 
         self.gemini_api_key: str = os.getenv("GEMINI_API_KEY", "").strip()
+        self.gemini_monitor_api_key: str = (
+            os.getenv("GEMINI_MONITOR_API_KEY", "").strip() or self.gemini_api_key
+        )
         self.gemini_model: str = (
             os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
             or "gemini-3.5-flash-lite"

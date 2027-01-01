@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import ipaddress
 import json
 import logging
 import re
@@ -53,7 +54,7 @@ from .skins import (
 )
 from .steve import build_steve_png
 from .storage import storage
-from .site_ai import ask_site_ai
+from .site_ai import ask_monitor_ai, ask_plus_chat, ask_site_ai
 from .ws import presence_hub
 from . import yggdrasil
 
@@ -91,7 +92,10 @@ async def security_headers(request: Request, call_next):
         "https://*.doubleclick.net https://*.google.com https://*.gstatic.com; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; "
-        "connect-src 'self' https: wss:; "
+        "connect-src 'self' https://milwhy.lol wss://milwhy.lol "
+        "https://milwhy-launcher-api.onrender.com wss://milwhy-launcher-api.onrender.com "
+        "https://pagead2.googlesyndication.com https://*.googlesyndication.com "
+        "https://*.doubleclick.net https://*.google.com https://*.gstatic.com; "
         "frame-src 'self' https://pagead2.googlesyndication.com https://*.googlesyndication.com "
         "https://googleads.g.doubleclick.net https://*.doubleclick.net https://www.google.com"
     )
@@ -154,6 +158,26 @@ class SiteAiChatBody(BaseModel):
     message: str = Field(min_length=1, max_length=1200)
 
 
+class MonitorAiBody(BaseModel):
+    build_id: str = Field(min_length=1, max_length=80)
+    mc_version: str = Field(default="", max_length=40)
+    duration_secs: int = Field(default=0, ge=0, le=86400 * 7)
+    avg_cpu: float = Field(default=0.0, ge=0.0, le=10000.0)
+    peak_cpu: float = Field(default=0.0, ge=0.0, le=10000.0)
+    avg_ram_mb: float = Field(default=0.0, ge=0.0, le=1048576.0)
+    peak_ram_mb: float = Field(default=0.0, ge=0.0, le=1048576.0)
+    avg_fps: float | None = Field(default=None, ge=0.0, le=10000.0)
+    min_fps: float | None = Field(default=None, ge=0.0, le=10000.0)
+    lag_warnings: int = Field(default=0, ge=0, le=1000000)
+    logs_excerpt: str = Field(default="", max_length=32000)
+
+
+class PlusChatBody(BaseModel):
+    message: str = Field(min_length=1, max_length=1500)
+    context: str = Field(default="", max_length=8000)
+    history: list[dict[str, str]] = Field(default_factory=list, max_length=20)
+
+
 class ServerInviteBody(BaseModel):
     username: str | None = Field(default=None, max_length=64)
     friend_id: int | None = None
@@ -168,10 +192,12 @@ def _client_ip(request: Request) -> str:
     if fwd:
         parts = [p.strip() for p in fwd.split(",") if p.strip()]
         if parts:
-            return parts[-1][:64]
-    cf = request.headers.get("cf-connecting-ip")
-    if cf and cf.strip():
-        return cf.strip()[:64]
+            candidate = parts[-1]
+            try:
+                ipaddress.ip_address(candidate)
+                return candidate[:64]
+            except ValueError:
+                pass
     return request.client.host if request.client else "unknown"
 
 
@@ -245,9 +271,22 @@ def _public_user(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _has_active_plus(row: dict[str, Any]) -> bool:
+    if _is_owner_user(row):
+        return True
+    if not int(row.get("has_plus") or 0):
+        return False
+    until = row.get("plus_until")
+    if until is None or int(until) <= 0:
+        return True
+    return int(until) > int(time.time())
+
+
 def _me_response(row: dict[str, Any]) -> dict[str, Any]:
     data = _public_user(row)
     data.update(
+        has_plus=_has_active_plus(row),
+        monitor_trial_used=bool(int(row.get("monitor_trial_used") or 0)),
         profile_status=row.get("profile_status") or "",
         profile_bio=row.get("profile_bio") or "",
         profile_visibility=row.get("profile_visibility") or "public",
@@ -494,6 +533,79 @@ async def site_ai_chat(body: SiteAiChatBody, request: Request) -> dict[str, str]
         raise HTTPException(status_code=429, detail="Слишком много запросов. Попробуй чуть позже.")
     answer, source = await ask_site_ai(body.message)
     return {"answer": answer, "source": source}
+
+
+@app.post("/ai/monitor")
+async def monitor_ai_analyze(
+    body: MonitorAiBody,
+    request: Request,
+    user: dict[str, Any] = Depends(current_user),
+) -> dict[str, Any]:
+    uid = int(user["id"])
+    ip = _client_ip(request)
+    if not rate_limiter.allow(f"monitor:u:{uid}", 6, 300) or not rate_limiter.allow(
+        f"monitor:ip:{ip}", 12, 300
+    ):
+        raise HTTPException(status_code=429, detail="Слишком много запросов. Попробуйте позже.")
+
+    is_owner = _is_owner_user(user)
+    has_plus = _has_active_plus(user)
+    used_trial = False
+    if not is_owner and not has_plus:
+        updated = db.execute(
+            "UPDATE users SET monitor_trial_used = 1 WHERE id = %s AND monitor_trial_used = 0",
+            (uid,),
+        )
+        if not updated:
+            raise HTTPException(
+                status_code=403,
+                detail="Чтобы использовать эту функцию, приобретите подписку Plus на сайте",
+            )
+        used_trial = True
+
+    text, err = await ask_monitor_ai(
+        build_id=body.build_id,
+        mc_version=body.mc_version,
+        duration_secs=body.duration_secs,
+        avg_cpu=body.avg_cpu,
+        peak_cpu=body.peak_cpu,
+        avg_ram_mb=body.avg_ram_mb,
+        peak_ram_mb=body.peak_ram_mb,
+        avg_fps=body.avg_fps,
+        min_fps=body.min_fps,
+        lag_warnings=body.lag_warnings,
+        logs_excerpt=body.logs_excerpt,
+    )
+    if err or not text:
+        raise HTTPException(status_code=503, detail=err or "ИИ-анализ временно недоступен.")
+    return {
+        "analysis": text,
+        "trial_used": used_trial or bool(int(user.get("monitor_trial_used") or 0)),
+        "has_plus": has_plus,
+    }
+
+
+@app.post("/ai/plus-chat")
+async def plus_ai_chat(
+    body: PlusChatBody,
+    request: Request,
+    user: dict[str, Any] = Depends(current_user),
+) -> dict[str, str]:
+    uid = int(user["id"])
+    ip = _client_ip(request)
+    if not rate_limiter.allow(f"pluschat:u:{uid}", 20, 300) or not rate_limiter.allow(
+        f"pluschat:ip:{ip}", 30, 300
+    ):
+        raise HTTPException(status_code=429, detail="Слишком много запросов. Попробуйте позже.")
+    if not _is_owner_user(user) and not _has_active_plus(user):
+        raise HTTPException(
+            status_code=403,
+            detail="Чат с milwhy_ai доступен только с подпиской Plus",
+        )
+    answer, err = await ask_plus_chat(body.message, body.context, body.history)
+    if err or not answer:
+        raise HTTPException(status_code=503, detail=err or "milwhy_ai временно недоступен.")
+    return {"answer": answer}
 
 
 @app.get("/donations/recent")
