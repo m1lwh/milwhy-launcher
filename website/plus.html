@@ -42,17 +42,69 @@
       <div class="container">
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
           <span class="dm-tag dm-tag-plus">PLUS</span>
-          <span class="mono" style="font-size:0.8rem;color:var(--ink-muted);">119 ₽ / $2.37 за 30 дней</span>
+          <span class="mono" style="font-size:0.8rem;color:var(--ink-muted);">от 119 ₽ / $2.37</span>
         </div>
         <h1 class="display section-title" style="margin-top:14px;">Подписка Milwhy PLUS</h1>
         <p class="hero-lead">
-          Полный мониторинг производительности во время игры, отчёты и живой чат с <strong>milwhy_ai</strong> внутри лаунчера, а также переливающийся голубой бейдж <strong>PLUS</strong> рядом с вашим ником.
+          Полный мониторинг производительности во время игры с умными кнопками действий, отчёты и живой чат с <strong>milwhy_ai</strong> (100 сообщений в неделю), а также переливающийся голубой бейдж <strong>PLUS</strong> рядом с вашим ником.
         </p>
       </div>
     </section>
 
     <section class="section">
       <div class="container">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin-bottom:24px;">
+          <div class="split-pane" data-tier-card="month" style="display:flex;flex-direction:column;justify-content:space-between;gap:12px;">
+            <div>
+              <div class="mono" style="font-size:0.75rem;color:var(--ink-muted);text-transform:uppercase;">Тариф 1 месяц</div>
+              <div class="display" style="font-size:1.7rem;margin-top:8px;">119 ₽</div>
+              <div class="mono" style="font-size:0.86rem;color:var(--ink-muted);margin-top:2px;">$2.37 · 30 дней</div>
+              <p style="font-size:0.84rem;color:var(--ink-muted);margin:10px 0 0;line-height:1.5;">
+                Попробуйте все функции PLUS: мониторинг с ИИ-кнопками, чат (100 сообщений/нед.) и бейдж PLUS.
+              </p>
+            </div>
+            <button type="button" class="btn btn-primary" data-select-tier="month" data-tier-label="1 месяц" data-tier-price="119 ₽ / $2.37">
+              Выбрать 1 месяц
+            </button>
+          </div>
+
+          <div class="split-pane" data-tier-card="year" style="display:flex;flex-direction:column;justify-content:space-between;gap:12px;border-color:rgba(56,189,248,0.65);">
+            <div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                <span class="mono" style="font-size:0.75rem;color:#56ccf2;text-transform:uppercase;">Тариф 1 год</span>
+                <span class="dm-tag dm-tag-plus">ВЫГОДА</span>
+              </div>
+              <div class="mono" style="font-size:0.86rem;color:var(--ink-muted);text-decoration:line-through;margin-top:8px;">1428 ₽ / $17.02</div>
+              <div class="display" style="font-size:1.7rem;color:#7ee8ff;">999 ₽</div>
+              <div class="mono" style="font-size:0.86rem;color:var(--ink-muted);margin-top:2px;">$12 · 365 дней</div>
+              <p style="font-size:0.84rem;color:var(--ink-muted);margin:10px 0 0;line-height:1.5;">
+                Полный год PLUS со скидкой: 100 сообщений в неделю, умный разбор крашей и бейдж PLUS.
+              </p>
+            </div>
+            <button type="button" class="btn btn-primary" data-select-tier="year" data-tier-label="1 год" data-tier-price="999 ₽ / $12">
+              Выбрать 1 год
+            </button>
+          </div>
+
+          <div class="split-pane" data-tier-card="lifetime" style="display:flex;flex-direction:column;justify-content:space-between;gap:12px;border-color:rgba(245,158,11,0.55);">
+            <div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                <span class="mono" style="font-size:0.75rem;color:#fbbf24;text-transform:uppercase;">Навсегда</span>
+                <span class="dm-tag dm-tag-owner">MAX</span>
+              </div>
+              <div class="mono" style="font-size:0.86rem;color:var(--ink-muted);text-decoration:line-through;margin-top:8px;">10000 ₽ / $120</div>
+              <div class="display" style="font-size:1.7rem;color:#ffd166;">5000 ₽</div>
+              <div class="mono" style="font-size:0.86rem;color:var(--ink-muted);margin-top:2px;">$60 · без срока действия</div>
+              <p style="font-size:0.84rem;color:var(--ink-muted);margin:10px 0 0;line-height:1.5;">
+                Один раз и навсегда: PLUS не истекает, лимит 100 сообщений обновляется каждую неделю.
+              </p>
+            </div>
+            <button type="button" class="btn btn-primary" data-select-tier="lifetime" data-tier-label="Навсегда" data-tier-price="5000 ₽ / $60">
+              Выбрать навсегда
+            </button>
+          </div>
+        </div>
+
         <div id="plus-warning-box" role="alert" style="border:2px solid #ef4444;background:rgba(239,68,68,0.12);padding:20px 22px;margin-bottom:26px;">
           <div style="color:#ff5f5f;font-weight:700;font-size:1.05rem;letter-spacing:0.03em;text-transform:uppercase;margin-bottom:8px;">
             ВНИМАНИЕ! ОБЯЗАТЕЛЬНО ПРОЧИТАЙТЕ ПЕРЕД ОПЛАТОЙ
@@ -61,7 +113,7 @@
             При оплате через DonationAlerts <strong>ОБЯЗАТЕЛЬНО</strong> введите свой <strong>точный ник аккаунта Milwhy</strong> и в <strong>поле для ника</strong>, и в <strong>описании (комментарии) доната</strong>!
           </p>
           <p style="color:#ffb4b4;margin:0;font-size:0.92rem;line-height:1.55;">
-            Если не указать точный ник Milwhy или ошибиться в буквах, система не сможет найти ваш аккаунт - платёж засчитается как обычная поддержка проекта, и <strong>мы не сможем вернуть деньги</strong>.
+            Укажите точную сумму выбранного тарифа: <strong>119 ₽ / $2.37</strong> (1 месяц), <strong>999 ₽ / $12</strong> (1 год) или <strong>5000 ₽ / $60</strong> (Навсегда). Если не указать точный ник Milwhy, платёж засчитается как обычная поддержка проекта, и <strong>мы не сможем вернуть деньги</strong>.
           </p>
         </div>
 
@@ -72,10 +124,10 @@
             <h2 class="display pane-title">Что даёт PLUS</h2>
             <div class="adv-kv" style="margin-top:0;">
               <div class="adv-kv-row"><span>Мониторинг в игре</span><strong>FPS, RAM и CPU графики</strong></div>
-              <div class="adv-kv-row"><span>ИИ-разбор после сессии</span><strong>milwhy_ai анализ логов</strong></div>
-              <div class="adv-kv-row"><span>Чат с ИИ в лаунчере</span><strong>До 100 сообщений</strong></div>
+              <div class="adv-kv-row"><span>Умный разбор краша</span><strong>ИИ-кнопки: мод, Java, конфликты</strong></div>
+              <div class="adv-kv-row"><span>Чат с ИИ в лаунчере</span><strong>100 сообщений в неделю</strong></div>
               <div class="adv-kv-row"><span>Бейдж рядом с ником</span><strong><span class="dm-tag dm-tag-plus">PLUS</span> на сайте и в лаунчере</strong></div>
-              <div class="adv-kv-row"><span>Стоимость</span><strong class="mono">119 ₽ / $2.37 (30 дн.)</strong></div>
+              <div class="adv-kv-row"><span>Тарифы</span><strong class="mono">119 ₽ / 999 ₽ / 5000 ₽</strong></div>
             </div>
             <p style="margin:16px 0 0;font-size:0.86rem;color:var(--ink-muted);line-height:1.55;">
               Бейдж <strong>PLUS</strong> и доступ к ИИ привязаны <strong>только к аккаунтам Milwhy Launcher</strong>. Если другой игрок зайдёт с пиратского аккаунта или Ely.by с тем же ником, привилегии и плашка PLUS у него не появятся.
@@ -109,11 +161,11 @@
             </div>
 
             <div style="margin-top:16px;font-size:0.84rem;color:var(--ink-muted);line-height:1.55;">
-              <strong>Как работает автопроверка:</strong>
+              <strong>Как работает автопроверка тарифа:</strong>
               <ol style="margin:6px 0 0;padding-left:18px;display:grid;gap:4px;">
-                <li>Сначала система проверяет <strong>ник отправителя</strong> доната среди аккаунтов Milwhy.</li>
-                <li>Если такого аккаунта нет, она сканирует <strong>комментарий доната</strong> на точный ник Milwhy.</li>
-                <li>Если сумма не меньше <strong>119 ₽ / $2.37</strong>, подписка <strong>PLUS</strong> включается автоматически на 30 дней.</li>
+                <li>Сначала система проверяет <strong>ник отправителя</strong> доната, а если не нашла - ищет ник в <strong>комментарии</strong>.</li>
+                <li>Сумма определяет тариф автоматически: <strong>от 5000 ₽ / $60</strong> = Навсегда, <strong>от 999 ₽ / $12</strong> = 1 год, <strong>от 119 ₽ / $2.37</strong> = 1 месяц.</li>
+                <li>Лимит <strong>100 сообщений</strong> в чате ИИ автоматически сбрасывается каждые <strong>7 дней</strong>.</li>
                 <li>Если ника нет ни в поле ника, ни в комментарии - платёж считается поддержкой проекта. Спасибо!</li>
               </ol>
             </div>
@@ -141,6 +193,7 @@
       <p style="color:#ffb4b4;margin:0 0 16px;font-size:0.88rem;line-height:1.5;">
         Если не указать точный ник, подписка PLUS не активируется, платёж засчитается как поддержка проекта и вернуть деньги не получится.
       </p>
+      <div id="plus-pay-modal-tier" class="mono" style="border:1px solid rgba(56,189,248,0.45);padding:8px 10px;margin-bottom:10px;font-size:0.86rem;color:#7ee8ff;"></div>
       <div id="plus-pay-modal-nick" class="mono" style="display:none;border:1px solid var(--border);padding:8px 10px;margin-bottom:16px;font-size:0.88rem;color:var(--ink);"></div>
       <div style="display:flex;gap:10px;flex-wrap:wrap;">
         <button type="button" id="plus-modal-go-btn" class="btn btn-primary" disabled style="flex:1;min-width:190px;opacity:0.65;cursor:not-allowed;">
@@ -155,6 +208,6 @@
 
   <script src="js/config.js?v=domain-1"></script>
   <script src="js/main.js?v=012"></script>
-  <script src="js/plus.js?v=3"></script>
+  <script src="js/plus.js?v=4"></script>
 </body>
 </html>

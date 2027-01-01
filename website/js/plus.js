@@ -12,10 +12,12 @@
   var payBtn = document.getElementById("plus-pay-btn");
   var payModal = document.getElementById("plus-pay-modal");
   var modalNick = document.getElementById("plus-pay-modal-nick");
+  var modalTier = document.getElementById("plus-pay-modal-tier");
   var modalGoBtn = document.getElementById("plus-modal-go-btn");
   var modalCancelBtn = document.getElementById("plus-modal-cancel-btn");
   var payTimer = null;
   var payUrl = "https://www.donationalerts.com/r/m1lwh";
+  var selectedTier = { slug: "month", label: "1 месяц", price: "119 ₽ / $2.37" };
 
   function showNotice(text, isError) {
     if (!noticeEl) return;
@@ -53,7 +55,8 @@
       } else if (user.has_plus) {
         var used = Number(user.plus_ai_used) || 0;
         var lim = Number(user.plus_ai_limit) || 100;
-        statusEl.textContent = "Статус: PLUS активен · Чат ИИ: " + used + "/" + lim;
+        var period = user.plus_lifetime ? "Навсегда" : user.plus_until ? "до " + formatDate(user.plus_until) : "активен";
+        statusEl.textContent = "Статус: PLUS (" + period + ") · Чат ИИ: " + used + "/" + lim + " в нед.";
       } else {
         statusEl.textContent = "Статус: PLUS пока не активен";
       }
@@ -114,10 +117,15 @@
         if (data.has_plus) {
           if (currentUser) {
             currentUser.has_plus = true;
+            currentUser.plus_lifetime = Boolean(data.plus_lifetime);
             currentUser.plus_until = data.plus_until;
           }
           renderUser(currentUser);
-          var until = data.plus_until ? " (до " + formatDate(data.plus_until) + ")" : "";
+          var until = data.plus_lifetime
+            ? " (Навсегда)"
+            : data.plus_until
+            ? " (до " + formatDate(data.plus_until) + ")"
+            : "";
           showNotice((data.message || "Подписка PLUS активна!") + until, false);
         } else {
           showNotice(
@@ -135,11 +143,36 @@
     });
   }
 
+  function applySelectedTier(slug, label, price) {
+    selectedTier = { slug: slug, label: label, price: price };
+    if (payBtn) {
+      payBtn.textContent = "Перейти к оплате DonationAlerts (" + label + ": " + price + ")";
+    }
+    document.querySelectorAll("[data-tier-card]").forEach(function (card) {
+      var active = card.getAttribute("data-tier-card") === slug;
+      card.style.outline = active ? "2px solid #56ccf2" : "none";
+    });
+  }
+
+  document.querySelectorAll("[data-select-tier]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      applySelectedTier(
+        btn.getAttribute("data-select-tier") || "month",
+        btn.getAttribute("data-tier-label") || "1 месяц",
+        btn.getAttribute("data-tier-price") || "119 ₽ / $2.37"
+      );
+      openPayModal();
+    });
+  });
+
   function openPayModal() {
     if (!payModal || !modalGoBtn || !modalCancelBtn) return;
     if (payTimer) {
       clearInterval(payTimer);
       payTimer = null;
+    }
+    if (modalTier) {
+      modalTier.textContent = "Тариф: " + selectedTier.label + " - отправьте точную сумму: " + selectedTier.price;
     }
     if (modalNick) {
       if (currentUser && currentUser.username) {

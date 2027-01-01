@@ -497,10 +497,11 @@
       } else if (user.has_plus) {
         var used = Number(user.plus_ai_used) || 0;
         var lim = Number(user.plus_ai_limit) || 100;
-        plusStatusEl.textContent = "Подписка активна · чат ИИ: " + used + "/" + lim;
-        plusBtnEl.textContent = "Продлить PLUS";
+        var life = user.plus_lifetime ? "Навсегда · " : "";
+        plusStatusEl.textContent = life + "Подписка активна · чат ИИ: " + used + "/" + lim + " в нед.";
+        plusBtnEl.textContent = user.plus_lifetime ? "Страница PLUS" : "Продлить PLUS";
       } else {
-        plusStatusEl.textContent = "119 ₽ / $2.37 на 30 дней";
+        plusStatusEl.textContent = "119 ₽ / 999 ₽ год / 5000 ₽ навсегда";
         plusBtnEl.textContent = "Оформить PLUS";
       }
     }

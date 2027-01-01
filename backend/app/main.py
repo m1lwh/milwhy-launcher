@@ -170,6 +170,10 @@ class MonitorAiBody(BaseModel):
     min_fps: float | None = Field(default=None, ge=0.0, le=10000.0)
     lag_warnings: int = Field(default=0, ge=0, le=1000000)
     logs_excerpt: str = Field(default="", max_length=32000)
+    current_java: str = Field(default="", max_length=40)
+    current_ram_mb: int = Field(default=0, ge=0, le=131072)
+    current_jvm_preset: str = Field(default="", max_length=24)
+    installed_mods: list[str] = Field(default_factory=list, max_length=200)
 
 
 class PlusChatBody(BaseModel):
@@ -254,10 +258,28 @@ def _cape_animation_url(row: dict[str, Any]) -> str | None:
 
 
 PLUS_AI_TOTAL_LIMIT = 100
+PLUS_AI_RESET_PERIOD_SEC = 7 * 86400
+
+
+def _normalize_plus_ai_quota(row: dict[str, Any], persist: bool = True) -> tuple[int, int]:
+    now = int(time.time())
+    used = int(row.get("plus_ai_used") or 0)
+    reset_at = int(row.get("plus_ai_reset_at") or 0)
+    if reset_at <= 0 or now >= reset_at:
+        next_reset = now + PLUS_AI_RESET_PERIOD_SEC
+        if persist and row.get("id") is not None:
+            db.execute(
+                "UPDATE users SET plus_ai_used = 0, plus_ai_reset_at = %s WHERE id = %s",
+                (next_reset, int(row["id"])),
+            )
+        return 0, next_reset
+    return max(0, used), reset_at
 
 
 def _public_user(row: dict[str, Any]) -> dict[str, Any]:
     skin_url = storage.public_url(row.get("skin_key"), int(row.get("skin_version") or 0))
+    ai_used, ai_reset_at = _normalize_plus_ai_quota(row, persist=False)
+    is_life = _is_owner_user(row) or bool(int(row.get("plus_lifetime") or 0))
     return {
         "id": row["id"],
         "uuid": row["uuid"],
@@ -270,8 +292,11 @@ def _public_user(row: dict[str, Any]) -> dict[str, Any]:
         "is_admin": _is_admin_user(row),
         "is_owner": _is_owner_user(row),
         "has_plus": _has_active_plus(row),
-        "plus_ai_used": int(row.get("plus_ai_used") or 0),
+        "plus_lifetime": is_life,
+        "plus_until": None if is_life else row.get("plus_until"),
+        "plus_ai_used": ai_used,
         "plus_ai_limit": PLUS_AI_TOTAL_LIMIT,
+        "plus_ai_reset_at": ai_reset_at,
         "playtime_secs": int(row.get("playtime_secs") or 0),
         "created_at": row["created_at"],
     }
@@ -279,6 +304,8 @@ def _public_user(row: dict[str, Any]) -> dict[str, Any]:
 
 def _has_active_plus(row: dict[str, Any]) -> bool:
     if _is_owner_user(row):
+        return True
+    if int(row.get("plus_lifetime") or 0):
         return True
     if not int(row.get("has_plus") or 0):
         return False
@@ -446,7 +473,29 @@ def _clean_donation_text(value: Any, limit: int) -> str:
     return text[:limit]
 
 
-def _map_donations(rows: Any) -> list[dict[str, Any]]:
+def _parse_donation_amount(value: Any) -> float:
+    if value is None or isinstance(value, bool):
+        return 0.0
+    if isinstance(value, (int, float)):
+        return float(value) if value == value else 0.0
+    text = str(value).replace("\u00a0", "").replace(" ", "").strip()
+    if not text:
+        return 0.0
+    if "," in text and "." in text:
+        if text.rfind(",") > text.rfind("."):
+            text = text.replace(".", "").replace(",", ".")
+        else:
+            text = text.replace(",", "")
+    elif "," in text:
+        text = text.replace(",", ".")
+    try:
+        num = float(text)
+        return num if num == num else 0.0
+    except ValueError:
+        return 0.0
+
+
+def _map_donations(rows: Any, limit: int = 25) -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
     if not isinstance(rows, list):
         return items
@@ -463,10 +512,9 @@ def _map_donations(rows: Any) -> list[dict[str, Any]]:
             is_donation = str(row.get("name") or "donation") == "donation"
         if not is_donation:
             continue
-        try:
-            amount = float(row.get("amount") or row.get("amount_main") or 0)
-        except (TypeError, ValueError):
-            amount = 0.0
+        amount = _parse_donation_amount(row.get("amount"))
+        if amount <= 0:
+            amount = _parse_donation_amount(row.get("amount_main"))
         if amount <= 0:
             continue
         items.append(
@@ -481,7 +529,7 @@ def _map_donations(rows: Any) -> list[dict[str, Any]]:
                 ),
             }
         )
-        if len(items) >= 4:
+        if len(items) >= limit:
             break
     return items
 
@@ -569,7 +617,7 @@ async def monitor_ai_analyze(
             )
         used_trial = True
 
-    text, err = await ask_monitor_ai(
+    text, actions, err = await ask_monitor_ai(
         build_id=body.build_id,
         mc_version=body.mc_version,
         duration_secs=body.duration_secs,
@@ -581,11 +629,16 @@ async def monitor_ai_analyze(
         min_fps=body.min_fps,
         lag_warnings=body.lag_warnings,
         logs_excerpt=body.logs_excerpt,
+        current_java=body.current_java,
+        current_ram_mb=body.current_ram_mb,
+        current_jvm_preset=body.current_jvm_preset,
+        installed_mods=body.installed_mods,
     )
     if err or not text:
         raise HTTPException(status_code=503, detail=err or "ИИ-анализ временно недоступен.")
     return {
         "analysis": text,
+        "actions": actions,
         "trial_used": used_trial or bool(int(user.get("monitor_trial_used") or 0)),
         "has_plus": has_plus,
     }
@@ -610,6 +663,7 @@ async def plus_ai_chat(
             status_code=403,
             detail="Чат с milwhy_ai доступен только с подпиской Plus",
         )
+    _, reset_at = _normalize_plus_ai_quota(user, persist=True)
     if not is_owner:
         reserved = db.execute(
             "UPDATE users SET plus_ai_used = plus_ai_used + 1 WHERE id = %s AND plus_ai_used < %s",
@@ -618,7 +672,7 @@ async def plus_ai_chat(
         if not reserved:
             raise HTTPException(
                 status_code=429,
-                detail=f"Лимит сообщений PLUS ({PLUS_AI_TOTAL_LIMIT}) на этом аккаунте исчерпан.",
+                detail=f"Недельный лимит сообщений PLUS ({PLUS_AI_TOTAL_LIMIT}) исчерпан. Он сбросится автоматически через 7 дней.",
             )
     answer, err = await ask_plus_chat(body.message, body.context, body.history)
     if err or not answer:
@@ -628,33 +682,44 @@ async def plus_ai_chat(
                 (uid,),
             )
         raise HTTPException(status_code=503, detail=err or "milwhy_ai временно недоступен.")
-    row = db.query_one("SELECT plus_ai_used FROM users WHERE id = %s", (uid,))
+    row = db.query_one("SELECT plus_ai_used, plus_ai_reset_at FROM users WHERE id = %s", (uid,))
     used_now = int((row or {}).get("plus_ai_used") or 0)
+    reset_now = int((row or {}).get("plus_ai_reset_at") or reset_at)
     return {
         "answer": answer,
         "plus_ai_used": used_now,
         "plus_ai_limit": PLUS_AI_TOTAL_LIMIT,
+        "plus_ai_reset_at": reset_now,
     }
 
 
-PLUS_MIN_RUB = 119.0
-PLUS_MIN_USD = 2.37
-PLUS_MIN_EUR = 2.15
-PLUS_DURATION_DAYS = 30
+PLUS_TIERS: list[tuple[str, int | None, dict[str, float]]] = [
+    ("lifetime", None, {"RUB": 5000.0, "USD": 60.0, "EUR": 55.0, "AZN": 100.0}),
+    ("year", 365, {"RUB": 999.0, "USD": 12.0, "EUR": 11.0, "AZN": 20.0}),
+    ("month", 30, {"RUB": 119.0, "USD": 2.37, "EUR": 2.15, "AZN": 4.0}),
+]
+PLUS_TIER_LABELS: dict[str, str] = {
+    "lifetime": "Навсегда",
+    "year": "1 год",
+    "month": "1 месяц",
+}
 _USERNAME_TOKEN_RE = re.compile(r"[A-Za-z0-9_]{3,16}")
 
 
-def _donation_qualifies_for_plus(amount: float, currency: str) -> bool:
+def _resolve_plus_tier(amount: float, currency: str) -> tuple[str, int | None] | None:
     cur = (currency or "RUB").strip().upper()
-    if cur == "RUB":
-        return amount >= PLUS_MIN_RUB
-    if cur == "USD":
-        return amount >= PLUS_MIN_USD
-    if cur == "EUR":
-        return amount >= PLUS_MIN_EUR
-    if cur == "AZN":
-        return amount >= 4.0
-    return amount >= PLUS_MIN_RUB
+    eps = 1e-4
+    for tier_slug, days, thresholds in PLUS_TIERS:
+        min_amt = thresholds.get(cur)
+        if min_amt is None:
+            continue
+        if amount + eps >= min_amt:
+            return tier_slug, days
+    return None
+
+
+def _donation_qualifies_for_plus(amount: float, currency: str) -> bool:
+    return _resolve_plus_tier(amount, currency) is not None
 
 
 def _find_user_for_donation(donor_name: str, message: str) -> dict[str, Any] | None:
@@ -691,7 +756,8 @@ def _process_donations_for_plus(items: list[dict[str, Any]]) -> list[dict[str, A
         currency = str(item.get("currency") or "RUB").upper()
         donor_name = _clean_donation_text(item.get("username"), 40)
         message = _clean_donation_text(item.get("message"), 180)
-        if not _donation_qualifies_for_plus(amount, currency):
+        tier_match = _resolve_plus_tier(amount, currency)
+        if tier_match is None:
             db.execute(
                 "INSERT INTO processed_donations (donation_id, user_id, matched_username, donor_name, amount, currency, status, processed_at) "
                 "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
@@ -708,21 +774,37 @@ def _process_donations_for_plus(items: list[dict[str, Any]]) -> list[dict[str, A
             )
             results.append({"donation_id": donation_id, "status": "support_no_user", "matched_username": None})
             continue
+        tier_slug, duration_days = tier_match
         uid = int(user["id"])
-        current_until = int(user.get("plus_until") or 0)
-        base_ts = current_until if current_until > now else now
-        new_until = base_ts + PLUS_DURATION_DAYS * 86400
-        db.execute(
-            "UPDATE users SET has_plus = 1, plus_until = %s WHERE id = %s",
-            (new_until, uid),
-        )
+        already_lifetime = bool(int(user.get("plus_lifetime") or 0))
+        if duration_days is None or already_lifetime:
+            db.execute(
+                "UPDATE users SET has_plus = 1, plus_lifetime = 1, plus_until = NULL WHERE id = %s",
+                (uid,),
+            )
+            effective_tier = "lifetime"
+        else:
+            current_until = int(user.get("plus_until") or 0)
+            base_ts = current_until if current_until > now else now
+            new_until = base_ts + duration_days * 86400
+            db.execute(
+                "UPDATE users SET has_plus = 1, plus_until = %s WHERE id = %s",
+                (new_until, uid),
+            )
+            effective_tier = tier_slug
+        status_code = f"activated_{effective_tier}"
         db.execute(
             "INSERT INTO processed_donations (donation_id, user_id, matched_username, donor_name, amount, currency, status, processed_at) "
             "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
-            (donation_id, uid, user["username"], donor_name, amount, currency, "activated", now),
+            (donation_id, uid, user["username"], donor_name, amount, currency, status_code, now),
         )
         results.append(
-            {"donation_id": donation_id, "status": "activated", "matched_username": user["username"]}
+            {
+                "donation_id": donation_id,
+                "status": status_code,
+                "tier": effective_tier,
+                "matched_username": user["username"],
+            }
         )
     return results
 
@@ -743,6 +825,7 @@ async def check_plus_donation(
             "status": "disabled",
             "message": "Автопроверка DonationAlerts временно недоступна.",
             "has_plus": _has_active_plus(user),
+            "plus_lifetime": bool(int(user.get("plus_lifetime") or 0)) or _is_owner_user(user),
         }
     fresh = await _fetch_donations()
     if fresh is None:
@@ -750,22 +833,42 @@ async def check_plus_donation(
             "status": "error",
             "message": "Не удалось получить список донатов. Попробуйте через 30 секунд.",
             "has_plus": _has_active_plus(user),
+            "plus_lifetime": bool(int(user.get("plus_lifetime") or 0)) or _is_owner_user(user),
         }
     _donations_cache["at"] = time.time()
-    _donations_cache["items"] = fresh
-    _process_donations_for_plus(fresh)
+    _donations_cache["items"] = fresh[:4]
+    processed = _process_donations_for_plus(fresh)
     refreshed_user = db.query_one("SELECT * FROM users WHERE id = %s", (uid,)) or user
     active = _has_active_plus(refreshed_user)
+    is_life = bool(int(refreshed_user.get("plus_lifetime") or 0)) or _is_owner_user(refreshed_user)
+    tier_rank = {"month": 1, "year": 2, "lifetime": 3}
+    matched_tier = None
+    for row in processed:
+        if (row.get("matched_username") or "").lower() == refreshed_user["username_lower"]:
+            st = str(row.get("status") or "")
+            if st.startswith("activated_"):
+                cand = st.removeprefix("activated_")
+                if matched_tier is None or tier_rank.get(cand, 0) > tier_rank.get(matched_tier, 0):
+                    matched_tier = cand
     if active:
+        if is_life:
+            msg = "Подписка PLUS (Навсегда) активна на вашем аккаунте Milwhy!"
+        elif matched_tier in PLUS_TIER_LABELS:
+            msg = f"Подписка PLUS ({PLUS_TIER_LABELS[matched_tier]}) активна на вашем аккаунте Milwhy!"
+        else:
+            msg = "Подписка PLUS активна на вашем аккаунте Milwhy!"
         return {
             "status": "activated",
             "has_plus": True,
-            "plus_until": refreshed_user.get("plus_until"),
-            "message": "Подписка PLUS активна на вашем аккаунте Milwhy!",
+            "plus_lifetime": is_life,
+            "plus_tier": "lifetime" if is_life else matched_tier,
+            "plus_until": None if is_life else refreshed_user.get("plus_until"),
+            "message": msg,
         }
     return {
         "status": "not_found",
         "has_plus": False,
+        "plus_lifetime": False,
         "message": (
             "Платёж с вашим ником пока не найден. "
             "Такого ника не было в нике или комментарии доната, либо платёж ещё обрабатывается "
@@ -794,13 +897,13 @@ async def donations_recent() -> JSONResponse:
             headers={"Cache-Control": "no-store"},
         )
     _donations_cache["at"] = now
-    _donations_cache["items"] = fresh
+    _donations_cache["items"] = fresh[:4]
     try:
         _process_donations_for_plus(fresh)
     except Exception:
         logger.exception("Failed to process donations for PLUS")
     return JSONResponse(
-        {"enabled": True, "items": fresh, "error": False},
+        {"enabled": True, "items": fresh[:4], "error": False},
         headers={"Cache-Control": "public, max-age=30"},
     )
 
