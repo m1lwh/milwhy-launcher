@@ -93,13 +93,32 @@
           <div class="profile-head">
             <div>
               <div class="fact-label" style="margin-top:0;">Профиль</div>
-              <div class="display" style="font-size:1.45rem;margin-top:6px;" id="prof-username">-</div>
+              <div class="display" style="font-size:1.45rem;margin-top:6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span id="prof-username">-</span>
+                <span id="prof-plus-badge" class="dm-tag dm-tag-plus" style="display:none;">PLUS</span>
+              </div>
               <div class="mono" style="font-size:0.74rem;color:var(--ink-muted);margin-top:6px;word-break:break-all;">UUID: <span id="prof-uuid">-</span></div>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <a href="plus.html" class="btn btn-sm"><span class="dm-tag dm-tag-plus" style="margin-right:5px;">PLUS</span>Подписка</a>
               <a href="profile.html" class="btn btn-sm" id="public-profile-link">Публичный профиль</a>
               <a href="admin.html" class="btn btn-sm" id="prof-admin-btn" style="display:none;">Админ-панель</a>
               <button type="button" class="btn btn-sm btn-danger" id="logout-btn">Выйти</button>
+            </div>
+          </div>
+
+          <div id="plus-promo-card" class="release-card" style="margin-bottom:22px;border-color:rgba(56,189,248,0.4);">
+            <div class="release-card-left">
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+                <span class="dm-tag dm-tag-plus">PLUS</span>
+                <span class="mono" style="font-size:0.76rem;color:var(--ink-muted);" id="plus-promo-status">119 ₽ / $2.37 на 30 дней</span>
+              </div>
+              <p class="release-desc" id="plus-promo-desc" style="margin:0;">
+                Мониторинг FPS / RAM / CPU с отчётом <strong>milwhy_ai</strong> после сессии, живой чат с ИИ внутри лаунчера (100 сообщений) и переливающийся голубой бейдж <strong>PLUS</strong> рядом с ником.
+              </p>
+            </div>
+            <div class="release-card-right">
+              <a href="plus.html" class="btn btn-primary" id="plus-promo-btn">Оформить PLUS</a>
             </div>
           </div>
 

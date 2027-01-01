@@ -486,6 +486,24 @@
     profileView.style.display = "grid";
     profUser.textContent = user.username || "-";
     profUuid.textContent = user.uuid || "-";
+    var plusBadgeEl = document.getElementById("prof-plus-badge");
+    if (plusBadgeEl) plusBadgeEl.style.display = user.has_plus ? "inline-flex" : "none";
+    var plusStatusEl = document.getElementById("plus-promo-status");
+    var plusBtnEl = document.getElementById("plus-promo-btn");
+    if (plusStatusEl && plusBtnEl) {
+      if (user.is_owner) {
+        plusStatusEl.textContent = "Активно (OWNER)";
+        plusBtnEl.textContent = "Страница PLUS";
+      } else if (user.has_plus) {
+        var used = Number(user.plus_ai_used) || 0;
+        var lim = Number(user.plus_ai_limit) || 100;
+        plusStatusEl.textContent = "Подписка активна · чат ИИ: " + used + "/" + lim;
+        plusBtnEl.textContent = "Продлить PLUS";
+      } else {
+        plusStatusEl.textContent = "119 ₽ / $2.37 на 30 дней";
+        plusBtnEl.textContent = "Оформить PLUS";
+      }
+    }
     if (skinModel) skinModel.value = user.skin_model === "slim" ? "slim" : "classic";
     if (profileStatus) profileStatus.value = user.profile_status || "";
     if (profileBio) profileBio.value = user.profile_bio || "";

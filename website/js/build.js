@@ -83,6 +83,7 @@
     addTag("MC " + (data.mc_version || "?"), "dm-tag-van");
     addTag(loaderLabel(data.loader), "dm-tag-van");
     if (data.is_owner) addTag("OWNER", "dm-tag-owner");
+    if (data.has_plus) addTag("PLUS", "dm-tag-plus");
     nameEl.textContent = data.name || "Сборка";
     ownerEl.textContent = "Автор: " + (data.owner_name || "неизвестен");
     codeEl.textContent = currentCode;

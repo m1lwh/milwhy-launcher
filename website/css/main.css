@@ -799,6 +799,21 @@ input[type="checkbox"] {
   box-shadow: 0 0 0 1px rgba(240, 180, 41, 0.35), 0 4px 14px rgba(245, 158, 11, 0.28);
 }
 
+.dm-tag-plus {
+  border-color: #56ccf2;
+  color: #051824;
+  background: linear-gradient(110deg, #27a9f2 0%, #8deeff 45%, #38bdf8 78%, #27a9f2 100%);
+  background-size: 220% 100%;
+  letter-spacing: 0.08em;
+  animation: milwhyPlusShimmer 2.8s linear infinite;
+  box-shadow: 0 0 0 1px rgba(86, 204, 242, 0.35), 0 4px 14px rgba(56, 189, 248, 0.28);
+}
+
+@keyframes milwhyPlusShimmer {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 220% 50%; }
+}
+
 .profile-achievements {
   border-top: 1px solid var(--line);
   padding: 20px 24px 24px;

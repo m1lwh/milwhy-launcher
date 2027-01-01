@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="ru" data-theme="basalt">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Milwhy PLUS - Подписка и автоактивация</title>
+  <meta name="description" content="Подписка Milwhy PLUS: мониторинг FPS/RAM/CPU, отчёты milwhy_ai, чат с ИИ внутри лаунчера (100 сообщений) и голубой бейдж PLUS.">
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=Unbounded:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/main.css?v=plus-1">
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a href="index.html" class="brand">
+        <img src="assets/mark.svg" alt="Milwhy" width="24" height="24">
+        <span>Milwhy</span>
+      </a>
+
+      <nav class="nav" id="site-nav" aria-label="Навигация">
+        <a href="index.html#screenshots">Скриншоты</a>
+        <a href="index.html#download">Скачать</a>
+        <a href="plus.html" class="active">PLUS</a>
+        <a href="account.html">Аккаунт</a>
+      </nav>
+
+      <div class="topbar-actions">
+        <a href="https://discord.gg/JNFGarY2VF" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-ghost" title="Discord" aria-label="Discord" style="padding:0 9px;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.317 4.37a19.79 19.79 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.74 19.74 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.11 13.11 0 0 1-1.872-.892.077.077 0 0 1-.008-.128c.126-.094.252-.192.372-.292a.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.1.246.198.373.292a.077.077 0 0 1-.006.127 12.3 12.3 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.84 19.84 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/></svg>
+        </a>
+        <button type="button" class="btn btn-sm btn-ghost mono" id="site-theme-toggle" title="Клавиша T">ПЕРГАМЕНТ</button>
+        <a href="account.html" class="btn btn-sm btn-primary">Аккаунт</a>
+        <button type="button" class="menu-toggle" id="menu-toggle">МЕНЮ</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="doc-hero">
+      <div class="container">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <span class="dm-tag dm-tag-plus">PLUS</span>
+          <span class="mono" style="font-size:0.8rem;color:var(--ink-muted);">119 ₽ / $2.37 за 30 дней</span>
+        </div>
+        <h1 class="display section-title" style="margin-top:14px;">Подписка Milwhy PLUS</h1>
+        <p class="hero-lead">
+          Полный мониторинг производительности во время игры, отчёты и живой чат с <strong>milwhy_ai</strong> внутри лаунчера, а также переливающийся голубой бейдж <strong>PLUS</strong> рядом с вашим ником.
+        </p>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div id="plus-warning-box" role="alert" style="border:2px solid #ef4444;background:rgba(239,68,68,0.12);padding:20px 22px;margin-bottom:26px;">
+          <div style="color:#ff5f5f;font-weight:700;font-size:1.05rem;letter-spacing:0.03em;text-transform:uppercase;margin-bottom:8px;">
+            ВНИМАНИЕ! ОБЯЗАТЕЛЬНО ПРОЧИТАЙТЕ ПЕРЕД ОПЛАТОЙ
+          </div>
+          <p style="color:#ffd4d4;margin:0 0 10px;font-size:0.96rem;line-height:1.55;">
+            При оплате через DonationAlerts <strong>ОБЯЗАТЕЛЬНО</strong> введите свой <strong>точный ник аккаунта Milwhy</strong> и в <strong>поле для ника</strong>, и в <strong>описании (комментарии) доната</strong>!
+          </p>
+          <p style="color:#ffb4b4;margin:0;font-size:0.92rem;line-height:1.55;">
+            Если не указать точный ник Milwhy или ошибиться в буквах, система не сможет найти ваш аккаунт - платёж засчитается как обычная поддержка проекта, и <strong>мы не сможем вернуть деньги</strong>.
+          </p>
+        </div>
+
+        <div id="plus-notice" class="notice-bar" style="display:none;margin-bottom:20px;" role="status"></div>
+
+        <div class="split-2">
+          <div class="split-pane">
+            <h2 class="display pane-title">Что даёт PLUS</h2>
+            <div class="adv-kv" style="margin-top:0;">
+              <div class="adv-kv-row"><span>Мониторинг в игре</span><strong>FPS, RAM и CPU графики</strong></div>
+              <div class="adv-kv-row"><span>ИИ-разбор после сессии</span><strong>milwhy_ai анализ логов</strong></div>
+              <div class="adv-kv-row"><span>Чат с ИИ в лаунчере</span><strong>До 100 сообщений</strong></div>
+              <div class="adv-kv-row"><span>Бейдж рядом с ником</span><strong><span class="dm-tag dm-tag-plus">PLUS</span> на сайте и в лаунчере</strong></div>
+              <div class="adv-kv-row"><span>Стоимость</span><strong class="mono">119 ₽ / $2.37 (30 дн.)</strong></div>
+            </div>
+            <p style="margin:16px 0 0;font-size:0.86rem;color:var(--ink-muted);line-height:1.55;">
+              Бейдж <strong>PLUS</strong> и доступ к ИИ привязаны <strong>только к аккаунтам Milwhy Launcher</strong>. Если другой игрок зайдёт с пиратского аккаунта или Ely.by с тем же ником, привилегии и плашка PLUS у него не появятся.
+            </p>
+          </div>
+
+          <div class="split-pane">
+            <h2 class="display pane-title">Оплата и автоактивация</h2>
+
+            <div id="plus-user-box" style="border:1px solid var(--border);padding:14px;margin-bottom:16px;">
+              <div class="fact-label" style="margin-top:0;">Ваш аккаунт Milwhy</div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:6px;">
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <strong class="mono" style="font-size:1.1rem;" id="plus-username">Не выполнен вход</strong>
+                  <span id="plus-active-badge" class="dm-tag dm-tag-plus" style="display:none;">PLUS</span>
+                </div>
+                <button type="button" class="btn btn-sm" id="plus-copy-nick" style="display:none;">Скопировать ник</button>
+              </div>
+              <div class="mono" style="font-size:0.78rem;color:var(--ink-muted);margin-top:6px;" id="plus-status-line">
+                Войдите в аккаунт на странице <a href="account.html">Аккаунт</a>, чтобы проверить активацию.
+              </div>
+            </div>
+
+            <div style="display:grid;gap:10px;">
+              <a href="https://www.donationalerts.com/r/m1lwh" target="_blank" rel="noopener noreferrer" class="btn btn-primary" style="text-align:center;">
+                Перейти к оплате DonationAlerts (119 ₽ / $2.37)
+              </a>
+              <button type="button" class="btn" id="plus-check-btn">
+                Я оплатил - проверить платёж
+              </button>
+            </div>
+
+            <div style="margin-top:16px;font-size:0.84rem;color:var(--ink-muted);line-height:1.55;">
+              <strong>Как работает автопроверка:</strong>
+              <ol style="margin:6px 0 0;padding-left:18px;display:grid;gap:4px;">
+                <li>Сначала система проверяет <strong>ник отправителя</strong> доната среди аккаунтов Milwhy.</li>
+                <li>Если такого аккаунта нет, она сканирует <strong>комментарий доната</strong> на точный ник Milwhy.</li>
+                <li>Если сумма не меньше <strong>119 ₽ / $2.37</strong>, подписка <strong>PLUS</strong> включается автоматически на 30 дней.</li>
+                <li>Если ника нет ни в поле ника, ни в комментарии - платёж считается поддержкой проекта. Спасибо!</li>
+              </ol>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-bottom" style="padding-top:0;">
+      <span>Milwhy Launcher · 2027</span>
+      <span><a href="index.html">Главная</a> · <a href="account.html">Аккаунт</a> · <a href="offer.html">Оферта</a> · <a href="privacy.html">Данные</a></span>
+    </div>
+  </footer>
+
+  <script src="js/config.js?v=domain-1"></script>
+  <script src="js/main.js?v=012"></script>
+  <script src="js/plus.js?v=1"></script>
+</body>
+</html>

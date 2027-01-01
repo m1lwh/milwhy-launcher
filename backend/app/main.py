@@ -253,6 +253,9 @@ def _cape_animation_url(row: dict[str, Any]) -> str | None:
     return f"{settings.public_base_url}/users/{row['uuid']}/cape.gif?v={int(row.get('cape_version') or 0)}"
 
 
+PLUS_AI_TOTAL_LIMIT = 100
+
+
 def _public_user(row: dict[str, Any]) -> dict[str, Any]:
     skin_url = storage.public_url(row.get("skin_key"), int(row.get("skin_version") or 0))
     return {
@@ -266,6 +269,9 @@ def _public_user(row: dict[str, Any]) -> dict[str, Any]:
         "cape_animation_url": _cape_animation_url(row),
         "is_admin": _is_admin_user(row),
         "is_owner": _is_owner_user(row),
+        "has_plus": _has_active_plus(row),
+        "plus_ai_used": int(row.get("plus_ai_used") or 0),
+        "plus_ai_limit": PLUS_AI_TOTAL_LIMIT,
         "playtime_secs": int(row.get("playtime_secs") or 0),
         "created_at": row["created_at"],
     }
@@ -590,22 +596,182 @@ async def plus_ai_chat(
     body: PlusChatBody,
     request: Request,
     user: dict[str, Any] = Depends(current_user),
-) -> dict[str, str]:
+) -> dict[str, Any]:
     uid = int(user["id"])
     ip = _client_ip(request)
     if not rate_limiter.allow(f"pluschat:u:{uid}", 20, 300) or not rate_limiter.allow(
         f"pluschat:ip:{ip}", 30, 300
     ):
         raise HTTPException(status_code=429, detail="Слишком много запросов. Попробуйте позже.")
-    if not _is_owner_user(user) and not _has_active_plus(user):
+    is_owner = _is_owner_user(user)
+    has_plus = _has_active_plus(user)
+    if not is_owner and not has_plus:
         raise HTTPException(
             status_code=403,
             detail="Чат с milwhy_ai доступен только с подпиской Plus",
         )
+    if not is_owner:
+        reserved = db.execute(
+            "UPDATE users SET plus_ai_used = plus_ai_used + 1 WHERE id = %s AND plus_ai_used < %s",
+            (uid, PLUS_AI_TOTAL_LIMIT),
+        )
+        if not reserved:
+            raise HTTPException(
+                status_code=429,
+                detail=f"Лимит сообщений PLUS ({PLUS_AI_TOTAL_LIMIT}) на этом аккаунте исчерпан.",
+            )
     answer, err = await ask_plus_chat(body.message, body.context, body.history)
     if err or not answer:
+        if not is_owner:
+            db.execute(
+                "UPDATE users SET plus_ai_used = CASE WHEN plus_ai_used > 0 THEN plus_ai_used - 1 ELSE 0 END WHERE id = %s",
+                (uid,),
+            )
         raise HTTPException(status_code=503, detail=err or "milwhy_ai временно недоступен.")
-    return {"answer": answer}
+    row = db.query_one("SELECT plus_ai_used FROM users WHERE id = %s", (uid,))
+    used_now = int((row or {}).get("plus_ai_used") or 0)
+    return {
+        "answer": answer,
+        "plus_ai_used": used_now,
+        "plus_ai_limit": PLUS_AI_TOTAL_LIMIT,
+    }
+
+
+PLUS_MIN_RUB = 119.0
+PLUS_MIN_USD = 2.37
+PLUS_MIN_EUR = 2.15
+PLUS_DURATION_DAYS = 30
+_USERNAME_TOKEN_RE = re.compile(r"[A-Za-z0-9_]{3,16}")
+
+
+def _donation_qualifies_for_plus(amount: float, currency: str) -> bool:
+    cur = (currency or "RUB").strip().upper()
+    if cur == "RUB":
+        return amount >= PLUS_MIN_RUB
+    if cur == "USD":
+        return amount >= PLUS_MIN_USD
+    if cur == "EUR":
+        return amount >= PLUS_MIN_EUR
+    if cur == "AZN":
+        return amount >= 4.0
+    return amount >= PLUS_MIN_RUB
+
+
+def _find_user_for_donation(donor_name: str, message: str) -> dict[str, Any] | None:
+    clean_donor = (donor_name or "").strip().lower()
+    if clean_donor and clean_donor != "аноним":
+        row = db.query_one("SELECT * FROM users WHERE username_lower = %s", (clean_donor,))
+        if row:
+            return row
+    for tok in _USERNAME_TOKEN_RE.findall(message or ""):
+        row = db.query_one("SELECT * FROM users WHERE username_lower = %s", (tok.lower(),))
+        if row:
+            return row
+    return None
+
+
+def _process_donations_for_plus(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    now = int(time.time())
+    results: list[dict[str, Any]] = []
+    for item in items:
+        raw_id = item.get("id")
+        if raw_id is None:
+            continue
+        donation_id = str(raw_id).strip()
+        if not donation_id:
+            continue
+        existing = db.query_one(
+            "SELECT donation_id, status, matched_username FROM processed_donations WHERE donation_id = %s",
+            (donation_id,),
+        )
+        if existing:
+            results.append(existing)
+            continue
+        amount = float(item.get("amount") or 0.0)
+        currency = str(item.get("currency") or "RUB").upper()
+        donor_name = _clean_donation_text(item.get("username"), 40)
+        message = _clean_donation_text(item.get("message"), 180)
+        if not _donation_qualifies_for_plus(amount, currency):
+            db.execute(
+                "INSERT INTO processed_donations (donation_id, user_id, matched_username, donor_name, amount, currency, status, processed_at) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                (donation_id, None, None, donor_name, amount, currency, "support_amount", now),
+            )
+            results.append({"donation_id": donation_id, "status": "support_amount", "matched_username": None})
+            continue
+        user = _find_user_for_donation(donor_name, message)
+        if user is None:
+            db.execute(
+                "INSERT INTO processed_donations (donation_id, user_id, matched_username, donor_name, amount, currency, status, processed_at) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                (donation_id, None, None, donor_name, amount, currency, "support_no_user", now),
+            )
+            results.append({"donation_id": donation_id, "status": "support_no_user", "matched_username": None})
+            continue
+        uid = int(user["id"])
+        current_until = int(user.get("plus_until") or 0)
+        base_ts = current_until if current_until > now else now
+        new_until = base_ts + PLUS_DURATION_DAYS * 86400
+        db.execute(
+            "UPDATE users SET has_plus = 1, plus_until = %s WHERE id = %s",
+            (new_until, uid),
+        )
+        db.execute(
+            "INSERT INTO processed_donations (donation_id, user_id, matched_username, donor_name, amount, currency, status, processed_at) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+            (donation_id, uid, user["username"], donor_name, amount, currency, "activated", now),
+        )
+        results.append(
+            {"donation_id": donation_id, "status": "activated", "matched_username": user["username"]}
+        )
+    return results
+
+
+@app.post("/plus/check-donation")
+async def check_plus_donation(
+    request: Request,
+    user: dict[str, Any] = Depends(current_user),
+) -> dict[str, Any]:
+    uid = int(user["id"])
+    ip = _client_ip(request)
+    if not rate_limiter.allow(f"pluschk:u:{uid}", 8, 120) or not rate_limiter.allow(
+        f"pluschk:ip:{ip}", 20, 120
+    ):
+        raise HTTPException(status_code=429, detail="Подождите немного перед повторной проверкой.")
+    if not settings.donation_alerts_token:
+        return {
+            "status": "disabled",
+            "message": "Автопроверка DonationAlerts временно недоступна.",
+            "has_plus": _has_active_plus(user),
+        }
+    fresh = await _fetch_donations()
+    if fresh is None:
+        return {
+            "status": "error",
+            "message": "Не удалось получить список донатов. Попробуйте через 30 секунд.",
+            "has_plus": _has_active_plus(user),
+        }
+    _donations_cache["at"] = time.time()
+    _donations_cache["items"] = fresh
+    _process_donations_for_plus(fresh)
+    refreshed_user = db.query_one("SELECT * FROM users WHERE id = %s", (uid,)) or user
+    active = _has_active_plus(refreshed_user)
+    if active:
+        return {
+            "status": "activated",
+            "has_plus": True,
+            "plus_until": refreshed_user.get("plus_until"),
+            "message": "Подписка PLUS активна на вашем аккаунте Milwhy!",
+        }
+    return {
+        "status": "not_found",
+        "has_plus": False,
+        "message": (
+            "Платёж с вашим ником пока не найден. "
+            "Такого ника не было в нике или комментарии доната, либо платёж ещё обрабатывается "
+            "(если вы отправили без ника - скорее всего вы просто поддержали проект, спасибо!)."
+        ),
+    }
 
 
 @app.get("/donations/recent")
@@ -629,6 +795,10 @@ async def donations_recent() -> JSONResponse:
         )
     _donations_cache["at"] = now
     _donations_cache["items"] = fresh
+    try:
+        _process_donations_for_plus(fresh)
+    except Exception:
+        logger.exception("Failed to process donations for PLUS")
     return JSONResponse(
         {"enabled": True, "items": fresh, "error": False},
         headers={"Cache-Control": "public, max-age=30"},

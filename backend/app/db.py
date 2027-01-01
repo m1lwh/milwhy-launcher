@@ -232,6 +232,16 @@ class Database:
             "CREATE INDEX IF NOT EXISTS idx_friends_req ON friendships(requester_id)",
             "CREATE INDEX IF NOT EXISTS idx_friends_tgt ON friendships(target_id)",
             "CREATE INDEX IF NOT EXISTS idx_payments_user ON payments(user_id)",
+            "CREATE TABLE IF NOT EXISTS processed_donations ("
+            "donation_id TEXT PRIMARY KEY,"
+            "user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,"
+            "matched_username TEXT,"
+            "donor_name TEXT,"
+            "amount REAL,"
+            "currency TEXT,"
+            "status TEXT NOT NULL,"
+            "processed_at INTEGER NOT NULL"
+            ")",
             "CREATE INDEX IF NOT EXISTS idx_shared_builds_code ON shared_builds(code)",
             "CREATE INDEX IF NOT EXISTS idx_shared_builds_owner ON shared_builds(owner_id)",
             "CREATE INDEX IF NOT EXISTS idx_server_invites_target ON server_invites(target_id)",
@@ -250,6 +260,7 @@ class Database:
                 conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS has_plus INTEGER NOT NULL DEFAULT 0")
                 conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS plus_until INTEGER")
                 conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS monitor_trial_used INTEGER NOT NULL DEFAULT 0")
+                conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS plus_ai_used INTEGER NOT NULL DEFAULT 0")
                 for col, ddl in _EXTRA_USER_COLUMNS:
                     conn.execute(f"ALTER TABLE users ADD COLUMN IF NOT EXISTS {col} {ddl}")
             else:
@@ -270,6 +281,8 @@ class Database:
                     conn.execute("ALTER TABLE users ADD COLUMN plus_until INTEGER")
                 if "monitor_trial_used" not in cols:
                     conn.execute("ALTER TABLE users ADD COLUMN monitor_trial_used INTEGER NOT NULL DEFAULT 0")
+                if "plus_ai_used" not in cols:
+                    conn.execute("ALTER TABLE users ADD COLUMN plus_ai_used INTEGER NOT NULL DEFAULT 0")
                 for col, ddl in _EXTRA_USER_COLUMNS:
                     if col not in cols:
                         sqlite_ddl = ddl.replace("BYTEA", "BLOB")

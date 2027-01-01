@@ -279,6 +279,7 @@
 
     tagsEl.textContent = "";
     if (data.is_owner) addTag("OWNER", "dm-tag-owner");
+    if (data.has_plus) addTag("PLUS", "dm-tag-plus");
     addTag(visibilityLabel(data.profile_visibility), data.profile_visibility === "public" ? "dm-tag-van" : "");
     if (data.is_admin) addTag("ADMIN", "dm-tag-van");
     if (data.is_friend) addTag("ДРУГ", "dm-tag-van");
