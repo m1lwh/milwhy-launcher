@@ -1489,7 +1489,8 @@ def incoming_build_shares(user: dict[str, Any] = Depends(current_user)) -> dict[
         """
         SELECT s.id, s.sender_id, s.name, s.mc_version, s.loader, s.created_at,
                u.uuid AS sender_uuid, u.username AS sender_username,
-               u.skin_key, u.skin_version, u.username_lower AS sender_lower
+               u.skin_key, u.skin_version, u.username_lower AS sender_lower,
+               u.has_plus, u.plus_until, u.plus_lifetime
         FROM build_shares s
         JOIN users u ON u.id = s.sender_id
         WHERE s.target_id = %s AND s.status = 'pending'
@@ -1500,6 +1501,12 @@ def incoming_build_shares(user: dict[str, Any] = Depends(current_user)) -> dict[
     )
     incoming = []
     for row in rows:
+        sender_meta = {
+            "username_lower": row.get("sender_lower"),
+            "has_plus": row.get("has_plus"),
+            "plus_until": row.get("plus_until"),
+            "plus_lifetime": row.get("plus_lifetime"),
+        }
         incoming.append(
             {
                 "id": int(row["id"]),
@@ -1509,7 +1516,8 @@ def incoming_build_shares(user: dict[str, Any] = Depends(current_user)) -> dict[
                 "sender_skin_url": storage.public_url(
                     row.get("skin_key"), int(row.get("skin_version") or 0)
                 ),
-                "sender_is_owner": row.get("sender_lower") == "m1lwh",
+                "sender_is_owner": _is_owner_user(sender_meta),
+                "sender_has_plus": _has_active_plus(sender_meta),
                 "name": row["name"],
                 "mc_version": row.get("mc_version") or "",
                 "loader": row.get("loader") or "",
@@ -1805,6 +1813,9 @@ def public_profile(
         "uuid": row["uuid"],
         "is_admin": _is_admin_user(row),
         "is_owner": _is_owner_user(row),
+        "has_plus": _has_active_plus(row),
+        "plus_lifetime": _is_owner_user(row) or bool(int(row.get("plus_lifetime") or 0)),
+        "plus_tier": _effective_plus_tier(row),
         "profile_visibility": visibility,
         "is_self": is_self,
         "is_friend": is_friend,
@@ -2096,7 +2107,9 @@ def list_friends(user: dict[str, Any] = Depends(current_user)) -> dict[str, Any]
         """
         SELECT f.id AS friendship_id, f.requester_id, f.target_id, f.status,
                u.id AS other_id, u.uuid AS other_uuid, u.username AS other_username,
-               u.skin_key, u.skin_version, u.skin_model
+               u.username_lower AS other_lower,
+               u.skin_key, u.skin_version, u.skin_model, u.avatar_version,
+               u.has_plus, u.plus_until, u.plus_lifetime, u.plus_tier
         FROM friendships f
         JOIN users u ON u.id = CASE WHEN f.requester_id = %s THEN f.target_id ELSE f.requester_id END
         WHERE f.requester_id = %s OR f.target_id = %s
@@ -2109,13 +2122,25 @@ def list_friends(user: dict[str, Any] = Depends(current_user)) -> dict[str, Any]
     incoming = []
     outgoing = []
     for r in rows:
+        other_meta = {
+            "username_lower": r.get("other_lower"),
+            "has_plus": r.get("has_plus"),
+            "plus_until": r.get("plus_until"),
+            "plus_lifetime": r.get("plus_lifetime"),
+            "plus_tier": r.get("plus_tier"),
+        }
         item = {
             "id": r["friendship_id"],
             "user_id": r["other_id"],
             "uuid": r["other_uuid"],
             "username": r["other_username"],
             "skin_url": storage.public_url(r.get("skin_key"), int(r.get("skin_version") or 0)),
+            "avatar_url": _avatar_url({"uuid": r["other_uuid"], "avatar_version": r.get("avatar_version")}),
             "skin_model": r.get("skin_model") or "classic",
+            "is_owner": _is_owner_user(other_meta),
+            "has_plus": _has_active_plus(other_meta),
+            "plus_lifetime": _is_owner_user(other_meta) or bool(int(r.get("plus_lifetime") or 0)),
+            "plus_tier": _effective_plus_tier(other_meta),
         }
         if r["status"] == "accepted":
             item["presence"] = presence_hub.get_state(int(r["other_id"]))
@@ -2312,7 +2337,8 @@ def list_server_invites(user: dict[str, Any] = Depends(current_user)) -> dict[st
     incoming_rows = db.query_all(
         """
         SELECT i.*, u.uuid AS sender_uuid, u.username AS sender_username,
-               u.skin_key, u.skin_version, u.username_lower AS sender_lower
+               u.skin_key, u.skin_version, u.username_lower AS sender_lower,
+               u.has_plus, u.plus_until, u.plus_lifetime
         FROM server_invites i
         JOIN users u ON u.id = i.sender_id
         WHERE i.target_id = %s
@@ -2323,7 +2349,9 @@ def list_server_invites(user: dict[str, Any] = Depends(current_user)) -> dict[st
     )
     outgoing_rows = db.query_all(
         """
-        SELECT i.*, u.uuid AS target_uuid, u.username AS target_username
+        SELECT i.*, u.uuid AS target_uuid, u.username AS target_username,
+               u.username_lower AS target_lower,
+               u.has_plus, u.plus_until, u.plus_lifetime
         FROM server_invites i
         JOIN users u ON u.id = i.target_id
         WHERE i.sender_id = %s
@@ -2334,13 +2362,20 @@ def list_server_invites(user: dict[str, Any] = Depends(current_user)) -> dict[st
     )
 
     def incoming(row: dict[str, Any]) -> dict[str, Any]:
+        smeta = {
+            "username_lower": row.get("sender_lower"),
+            "has_plus": row.get("has_plus"),
+            "plus_until": row.get("plus_until"),
+            "plus_lifetime": row.get("plus_lifetime"),
+        }
         return {
             "id": row["id"],
             "sender_id": row["sender_id"],
             "sender_username": row["sender_username"],
             "sender_uuid": row["sender_uuid"],
             "sender_skin_url": storage.public_url(row.get("skin_key"), int(row.get("skin_version") or 0)),
-            "sender_is_owner": row.get("sender_lower") == "m1lwh",
+            "sender_is_owner": _is_owner_user(smeta),
+            "sender_has_plus": _has_active_plus(smeta),
             "host": row["host"],
             "port": int(row["port"]),
             "name": row["name"],
@@ -2349,11 +2384,19 @@ def list_server_invites(user: dict[str, Any] = Depends(current_user)) -> dict[st
         }
 
     def outgoing(row: dict[str, Any]) -> dict[str, Any]:
+        tmeta = {
+            "username_lower": row.get("target_lower"),
+            "has_plus": row.get("has_plus"),
+            "plus_until": row.get("plus_until"),
+            "plus_lifetime": row.get("plus_lifetime"),
+        }
         return {
             "id": row["id"],
             "target_id": row["target_id"],
             "target_username": row["target_username"],
             "target_uuid": row["target_uuid"],
+            "target_is_owner": _is_owner_user(tmeta),
+            "target_has_plus": _has_active_plus(tmeta),
             "host": row["host"],
             "port": int(row["port"]),
             "name": row["name"],
