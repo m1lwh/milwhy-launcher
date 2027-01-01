@@ -97,6 +97,7 @@
   function renderStats(stats) {
     statsEl.innerHTML =
       '<div class="kpi-cell"><div class="fact-num">' + esc(stats.total_users) + '</div><div class="fact-label">Пользователей</div></div>' +
+      '<div class="kpi-cell"><div class="fact-num">' + esc(stats.plus_users_count || 0) + '</div><div class="fact-label">С PLUS</div></div>' +
       '<div class="kpi-cell"><div class="fact-num">' + esc(stats.custom_skins_count) + '</div><div class="fact-label">Свой скин</div></div>' +
       '<div class="kpi-cell"><div class="fact-num">' + esc(stats.friendships_count) + '</div><div class="fact-label">Пар друзей</div></div>' +
       '<div class="kpi-cell"><div class="fact-num">' + esc(stats.pending_moderation || 0) + '</div><div class="fact-label">На модерации</div></div>';
@@ -194,27 +195,101 @@
     }
   }
 
+  function fmtShortDate(ts) {
+    if (!ts) return "";
+    return new Date(ts * 1000).toLocaleDateString("ru-RU");
+  }
+
+  function renderPlusCell(u) {
+    if (u.is_owner) {
+      return '<span class="dm-tag dm-tag-plus">OWNER</span> <span class="mono" style="font-size:0.75rem;color:var(--ink-muted);">Навсегда · ∞</span>';
+    }
+    var curTier = "none";
+    var summary = "Нет";
+    if (u.has_plus) {
+      if (u.plus_lifetime) {
+        curTier = "lifetime";
+        summary = '<span class="dm-tag dm-tag-plus">PLUS</span> Навсегда · ∞';
+      } else if (u.plus_tier === "year") {
+        curTier = "year";
+        var limY = Number(u.plus_ai_limit) || 500;
+        summary = '<span class="dm-tag dm-tag-plus">PLUS</span> Год' +
+          (u.plus_until ? " до " + esc(fmtShortDate(u.plus_until)) : "") +
+          " · " + esc(Number(u.plus_ai_used) || 0) + "/" + esc(limY);
+      } else {
+        curTier = "month";
+        var limM = Number(u.plus_ai_limit) || 100;
+        summary = '<span class="dm-tag dm-tag-plus">PLUS</span> Мес' +
+          (u.plus_until ? " до " + esc(fmtShortDate(u.plus_until)) : "") +
+          " · " + esc(Number(u.plus_ai_used) || 0) + "/" + esc(limM);
+      }
+    }
+    var selectHtml =
+      '<select data-sub-select="' + esc(u.id) + '" aria-label="Тариф PLUS" style="padding:4px 6px;font-size:0.76rem;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:4px;">' +
+        '<option value="none"' + (curTier === "none" ? " selected" : "") + '>Без PLUS</option>' +
+        '<option value="month"' + (curTier === "month" ? " selected" : "") + '>1 мес (100/нед.)</option>' +
+        '<option value="year"' + (curTier === "year" ? " selected" : "") + '>1 год (500/нед.)</option>' +
+        '<option value="lifetime"' + (curTier === "lifetime" ? " selected" : "") + '>Навсегда (∞)</option>' +
+      '</select>';
+    var applyBtn =
+      '<button type="button" class="btn btn-sm btn-primary" data-sub-apply="' + esc(u.id) + '" data-sub-name="' + esc(u.username) + '">ОК</button>';
+    var resetBtn = (u.has_plus && !u.plus_lifetime && (Number(u.plus_ai_used) || 0) > 0)
+      ? '<button type="button" class="btn btn-sm" data-sub-reset="' + esc(u.id) + '" data-sub-tier="' + esc(curTier) + '" title="Сбросить недельный счётчик Milwhy AI">Сброс ИИ</button>'
+      : "";
+    return (
+      '<div style="display:grid;gap:6px;min-width:210px;">' +
+        '<div class="mono" style="font-size:0.74rem;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' + summary + '</div>' +
+        '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' + selectHtml + applyBtn + resetBtn + '</div>' +
+      '</div>'
+    );
+  }
+
+  async function updateUserSubscription(uid, tier, resetQuota, btn) {
+    if (btn) btn.disabled = true;
+    try {
+      var r = await adminFetch("/admin/users/" + encodeURIComponent(uid) + "/subscription", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tier: tier, reset_ai_quota: Boolean(resetQuota) })
+      });
+      if (r.status === 401 || r.status === 403) return;
+      var data = await r.json().catch(function () { return {}; });
+      if (!r.ok) {
+        notify(data.detail || "Не удалось обновить подписку", true);
+        if (btn) btn.disabled = false;
+        return;
+      }
+      notify(resetQuota ? "Счётчик Milwhy AI сброшен" : "Подписка обновлена", false);
+      await loadAll();
+    } catch (e) {
+      notify("Ошибка сети", true);
+      if (btn) btn.disabled = false;
+    }
+  }
+
   function renderTable() {
     var q = (searchEl ? searchEl.value : "").trim().toLowerCase();
     var rows = allUsers.filter(function (u) {
       return !q || u.username.toLowerCase().includes(q) || u.uuid.toLowerCase().includes(q);
     });
     if (!rows.length) {
-      tbodyEl.innerHTML = '<tr><td colspan="6" class="mono" style="color:var(--ink-muted);">Пусто</td></tr>';
+      tbodyEl.innerHTML = '<tr><td colspan="7" class="mono" style="color:var(--ink-muted);">Пусто</td></tr>';
       return;
     }
     tbodyEl.innerHTML = rows
       .map(function (u) {
         var skinSrc = esc(u.skin_url || "assets/steve.png");
         var admTag = u.is_admin ? ' <span class="dm-tag dm-tag-van">ADMIN</span>' : "";
+        var plusTag = u.has_plus && !u.is_owner ? ' <span class="dm-tag dm-tag-plus">PLUS</span>' : "";
         var delBtn = u.is_admin
           ? ""
           : '<button type="button" class="btn btn-sm btn-danger" data-del-user="' + esc(u.id) + '" data-del-name="' + esc(u.username) + '">Удалить</button>';
         return (
           "<tr>" +
           '<td><img class="skin-thumb" src="' + skinSrc + '" alt="" width="32" height="32"></td>' +
-          '<td><strong>' + esc(u.username) + "</strong>" + admTag + "</td>" +
+          '<td><strong>' + esc(u.username) + "</strong>" + plusTag + admTag + "</td>" +
           '<td class="mono" style="font-size:0.74rem;color:var(--ink-muted);">' + esc(u.uuid) + "</td>" +
+          "<td>" + renderPlusCell(u) + "</td>" +
           '<td class="mono">' + esc(u.skin_model) + (u.has_custom_skin ? "" : " (Steve)") + "</td>" +
           '<td class="mono" style="font-size:0.8rem;">' + esc(fmtDate(u.created_at)) + "</td>" +
           "<td>" + delBtn + "</td>" +
@@ -222,6 +297,23 @@
         );
       })
       .join("");
+
+    tbodyEl.querySelectorAll("[data-sub-apply]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var uid = btn.getAttribute("data-sub-apply");
+        var sel = tbodyEl.querySelector('[data-sub-select="' + uid + '"]');
+        var tier = sel ? sel.value : "none";
+        updateUserSubscription(uid, tier, false, btn);
+      });
+    });
+
+    tbodyEl.querySelectorAll("[data-sub-reset]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var uid = btn.getAttribute("data-sub-reset");
+        var tier = btn.getAttribute("data-sub-tier") || "month";
+        updateUserSubscription(uid, tier, true, btn);
+      });
+    });
 
     tbodyEl.querySelectorAll("[data-del-user]").forEach(function (btn) {
       btn.addEventListener("click", async function () {

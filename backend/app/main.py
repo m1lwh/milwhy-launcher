@@ -182,6 +182,12 @@ class PlusChatBody(BaseModel):
     history: list[dict[str, str]] = Field(default_factory=list, max_length=20)
 
 
+class AdminSubscriptionBody(BaseModel):
+    tier: str = Field(min_length=1, max_length=16)
+    days: int | None = Field(default=None, ge=1, le=3650)
+    reset_ai_quota: bool = False
+
+
 class ServerInviteBody(BaseModel):
     username: str | None = Field(default=None, max_length=64)
     friend_id: int | None = None
@@ -1995,7 +2001,8 @@ def admin_list_users(_admin: dict[str, Any] = Depends(require_admin)) -> dict[st
     rows = db.query_all(
         """
         SELECT id, uuid, username, username_lower, skin_key, skin_model, skin_version,
-               cape_key, cape_version, created_at
+               cape_key, cape_version, has_plus, plus_until, plus_lifetime, plus_tier,
+               plus_ai_used, plus_ai_reset_at, created_at
         FROM users
         ORDER BY created_at DESC
         """
@@ -2017,9 +2024,56 @@ def admin_list_users(_admin: dict[str, Any] = Depends(require_admin)) -> dict[st
             "custom_skins_count": sum(1 for u in users if u["has_custom_skin"]),
             "friendships_count": int(fr_row["cnt"]) if fr_row else 0,
             "pending_moderation": int(mod_row["cnt"]) if mod_row else 0,
+            "plus_users_count": sum(1 for u in users if u["has_plus"]),
         },
         "users": users,
     }
+
+
+@app.post("/admin/users/{user_id}/subscription")
+def admin_set_user_subscription(
+    user_id: int,
+    body: AdminSubscriptionBody,
+    _admin: dict[str, Any] = Depends(require_admin),
+) -> dict[str, Any]:
+    target = db.query_one("SELECT * FROM users WHERE id = %s", (user_id,))
+    if target is None:
+        raise HTTPException(status_code=404, detail="Пользователь не найден")
+    if _is_owner_user(target):
+        raise HTTPException(status_code=400, detail="У аккаунта владельца всегда полный доступ OWNER")
+    tier = body.tier.strip().lower()
+    if tier not in ("none", "month", "year", "lifetime"):
+        raise HTTPException(status_code=400, detail="Недопустимый тариф подписки")
+    now = int(time.time())
+    if tier == "none":
+        db.execute(
+            "UPDATE users SET has_plus = 0, plus_lifetime = 0, plus_tier = '', plus_until = NULL WHERE id = %s",
+            (user_id,),
+        )
+    elif tier == "month":
+        days = int(body.days) if body.days else 30
+        db.execute(
+            "UPDATE users SET has_plus = 1, plus_lifetime = 0, plus_tier = 'month', plus_until = %s WHERE id = %s",
+            (now + days * 86400, user_id),
+        )
+    elif tier == "year":
+        days = int(body.days) if body.days else 365
+        db.execute(
+            "UPDATE users SET has_plus = 1, plus_lifetime = 0, plus_tier = 'year', plus_until = %s WHERE id = %s",
+            (now + days * 86400, user_id),
+        )
+    else:
+        db.execute(
+            "UPDATE users SET has_plus = 1, plus_lifetime = 1, plus_tier = 'lifetime', plus_until = NULL WHERE id = %s",
+            (user_id,),
+        )
+    if body.reset_ai_quota:
+        db.execute(
+            "UPDATE users SET plus_ai_used = 0, plus_ai_reset_at = %s WHERE id = %s",
+            (now + PLUS_AI_RESET_PERIOD_SEC, user_id),
+        )
+    updated = db.query_one("SELECT * FROM users WHERE id = %s", (user_id,)) or target
+    return {"ok": True, "user": _public_user(updated)}
 
 
 @app.delete("/admin/users/{user_id}")
