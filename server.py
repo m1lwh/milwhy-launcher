@@ -7,6 +7,21 @@ import sys
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 4173
 ROOT = os.path.dirname(os.path.abspath(__file__))
 
+CSP_HEADER = (
+    "default-src 'self'; "
+    "base-uri 'self'; "
+    "object-src 'none'; "
+    "frame-ancestors 'none'; "
+    "script-src 'self' https://pagead2.googlesyndication.com https://*.googlesyndication.com "
+    "https://*.doubleclick.net https://*.google.com https://*.gstatic.com; "
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+    "font-src 'self' https://fonts.gstatic.com; "
+    "img-src 'self' data: blob: https:; "
+    "connect-src 'self' https: wss:; "
+    "frame-src 'self' https://pagead2.googlesyndication.com https://*.googlesyndication.com "
+    "https://googleads.g.doubleclick.net https://*.doubleclick.net https://www.google.com"
+)
+
 
 class Handler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
@@ -14,6 +29,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def end_headers(self):
         self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Security-Policy", CSP_HEADER)
         super().end_headers()
 
     def guess_type(self, path):
