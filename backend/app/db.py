@@ -33,6 +33,13 @@ _EXTRA_USER_COLUMNS = [
     ("token_version", "INTEGER NOT NULL DEFAULT 0"),
     ("cape_gif", "BYTEA"),
     ("playtime_secs", "BIGINT NOT NULL DEFAULT 0"),
+    ("discord_user_id", "TEXT"),
+    ("discord_username", "TEXT NOT NULL DEFAULT ''"),
+    ("discord_linked_at", "INTEGER"),
+    ("totp_secret", "TEXT NOT NULL DEFAULT ''"),
+    ("totp_pending_secret", "TEXT NOT NULL DEFAULT ''"),
+    ("totp_enabled", "INTEGER NOT NULL DEFAULT 0"),
+    ("recovery_codes_json", "TEXT NOT NULL DEFAULT '[]'"),
 ]
 
 
@@ -159,6 +166,56 @@ class Database:
                 token_hash TEXT NOT NULL UNIQUE,
                 expires_at INTEGER NOT NULL,
                 revoked_at INTEGER,
+                user_agent TEXT NOT NULL DEFAULT '',
+                ip_masked TEXT NOT NULL DEFAULT '',
+                last_used_at INTEGER,
+                created_at INTEGER NOT NULL
+            )
+            """,
+            f"""
+            CREATE TABLE IF NOT EXISTS login_events (
+                id {id_col},
+                user_id INTEGER,
+                username_lower TEXT NOT NULL DEFAULT '',
+                ip_masked TEXT NOT NULL DEFAULT '',
+                user_agent TEXT NOT NULL DEFAULT '',
+                success INTEGER NOT NULL DEFAULT 0,
+                reason TEXT NOT NULL DEFAULT '',
+                created_at INTEGER NOT NULL
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS discord_link_codes (
+                code TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                expires_at INTEGER NOT NULL,
+                created_at INTEGER NOT NULL
+            )
+            """,
+            f"""
+            CREATE TABLE IF NOT EXISTS service_incidents (
+                id {id_col},
+                service_name TEXT NOT NULL,
+                severity TEXT NOT NULL DEFAULT 'info',
+                title TEXT NOT NULL,
+                message TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'investigating',
+                created_at INTEGER NOT NULL,
+                resolved_at INTEGER
+            )
+            """,
+            f"""
+            CREATE TABLE IF NOT EXISTS web_builds (
+                id {id_col},
+                code TEXT NOT NULL UNIQUE,
+                owner_id INTEGER,
+                owner_name TEXT NOT NULL DEFAULT 'Гость',
+                name TEXT NOT NULL,
+                mc_version TEXT NOT NULL DEFAULT '',
+                loader TEXT NOT NULL DEFAULT '',
+                loader_version TEXT NOT NULL DEFAULT '',
+                payload_json TEXT NOT NULL,
+                uses INTEGER NOT NULL DEFAULT 0,
                 created_at INTEGER NOT NULL
             )
             """,
@@ -425,6 +482,9 @@ class Database:
             "CREATE INDEX IF NOT EXISTS idx_server_invites_target ON server_invites(target_id)",
             "CREATE INDEX IF NOT EXISTS idx_build_shares_target ON build_shares(target_id)",
             "CREATE INDEX IF NOT EXISTS idx_build_shares_sender ON build_shares(sender_id)",
+            "CREATE INDEX IF NOT EXISTS idx_login_events_user ON login_events(user_id, created_at)",
+            "CREATE INDEX IF NOT EXISTS idx_rt_user_family ON refresh_tokens(user_id, family_id)",
+            "CREATE INDEX IF NOT EXISTS idx_web_builds_code ON web_builds(code)",
         ]
         with self.connect() as conn:
             for stmt in statements:
@@ -442,10 +502,20 @@ class Database:
                 conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS monitor_trial_used INTEGER NOT NULL DEFAULT 0")
                 conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS plus_ai_used INTEGER NOT NULL DEFAULT 0")
                 conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS plus_ai_reset_at INTEGER")
+                conn.execute("ALTER TABLE refresh_tokens ADD COLUMN IF NOT EXISTS user_agent TEXT NOT NULL DEFAULT ''")
+                conn.execute("ALTER TABLE refresh_tokens ADD COLUMN IF NOT EXISTS ip_masked TEXT NOT NULL DEFAULT ''")
+                conn.execute("ALTER TABLE refresh_tokens ADD COLUMN IF NOT EXISTS last_used_at INTEGER")
                 for col, ddl in _EXTRA_USER_COLUMNS:
                     conn.execute(f"ALTER TABLE users ADD COLUMN IF NOT EXISTS {col} {ddl}")
             else:
                 cols = {r[1] for r in conn.execute("PRAGMA table_info(users)").fetchall()}
+                rt_cols = {r[1] for r in conn.execute("PRAGMA table_info(refresh_tokens)").fetchall()}
+                if "user_agent" not in rt_cols:
+                    conn.execute("ALTER TABLE refresh_tokens ADD COLUMN user_agent TEXT NOT NULL DEFAULT ''")
+                if "ip_masked" not in rt_cols:
+                    conn.execute("ALTER TABLE refresh_tokens ADD COLUMN ip_masked TEXT NOT NULL DEFAULT ''")
+                if "last_used_at" not in rt_cols:
+                    conn.execute("ALTER TABLE refresh_tokens ADD COLUMN last_used_at INTEGER")
                 if "skin_png" not in cols:
                     conn.execute("ALTER TABLE users ADD COLUMN skin_png BLOB")
                 if "cape_png" not in cols:

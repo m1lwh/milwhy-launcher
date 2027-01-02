@@ -97,11 +97,13 @@
   function saveSession(data) {
     if (data && data.access_token) accessToken = data.access_token;
     if (data && data.user) currentUser = data.user;
+    try { window.dispatchEvent(new CustomEvent("milwhy:session", { detail: { token: accessToken, user: currentUser } })); } catch (e) {}
   }
 
   function clearSession() {
     accessToken = null;
     currentUser = null;
+    try { window.dispatchEvent(new CustomEvent("milwhy:session", { detail: { token: null, user: null } })); } catch (e) {}
   }
 
   function isAuthPath(path) {
@@ -578,17 +580,29 @@
       var path = authMode === "register" ? "/auth/register" : "/auth/login";
       authBtn.disabled = true;
       try {
-        var res = await window.MilwhySession.request(API, path.slice("/auth/".length), {
+        var payload = {
           username: authUser.value.trim(),
           password: authPass.value
-        });
+        };
+        var totpInput = $("auth-totp");
+        if (authMode === "login" && totpInput && totpInput.value.trim()) {
+          payload.totp_code = totpInput.value.trim();
+        }
+        var res = await window.MilwhySession.request(API, path.slice("/auth/".length), payload);
         var data = await res.json().catch(function () { return {}; });
         if (!res.ok) {
+          if (data.detail && String(data.detail).indexOf("2FA") >= 0) {
+            var g2 = $("auth-2fa-group");
+            if (g2) g2.style.display = "block";
+          }
           notify(data.detail || "Ошибка авторизации", true);
           return;
         }
         saveSession(data);
         authPass.value = "";
+        if (totpInput) totpInput.value = "";
+        var g2ok = $("auth-2fa-group");
+        if (g2ok) g2ok.style.display = "none";
         showProfile(data.user);
         notify(authMode === "register" ? "Аккаунт создан" : "Вход выполнен", false);
       } catch (err) {

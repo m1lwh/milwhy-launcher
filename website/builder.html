@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="basalt">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Онлайн-конструктор сборок / Milwhy Launcher</title>
+  <meta name="description" content="Соберите свою сборку Minecraft прямо в браузере: версия, загрузчик, моды, шейдеры и ресурспаки с Modrinth. Получите ссылку или код для Milwhy Launcher.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://cdn.modrinth.com https://milwhy.lol https://milwhy-launcher-api.onrender.com; connect-src 'self' https://api.modrinth.com https://milwhy.lol https://milwhy-launcher-api.onrender.com http://127.0.0.1:8000;">
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Unbounded:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/main.css?v=012">
+  <link rel="stylesheet" href="css/ai-chat.css?v=1">
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a href="index.html" class="brand">
+        <img src="assets/mark.svg" alt="Milwhy" width="24" height="24">
+        <span>Milwhy</span>
+      </a>
+      <nav class="nav" id="site-nav" aria-label="Навигация">
+        <a href="index.html">Главная</a>
+        <a href="builder.html" class="active">Конструктор</a>
+        <a href="crash.html">Краш-логи</a>
+        <a href="docs.html">FAQ</a>
+        <a href="stats.html">Статистика</a>
+        <a href="status.html">Статус</a>
+        <a href="plus.html">PLUS</a>
+        <a href="account.html">Аккаунт</a>
+      </nav>
+      <div class="topbar-actions">
+        <button type="button" class="btn btn-sm btn-ghost mono" id="site-theme-toggle">ПЕРГАМЕНТ</button>
+        <button type="button" class="menu-toggle" id="menu-toggle">МЕНЮ</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="doc-hero">
+      <div class="container">
+        <div class="eyebrow">
+          <span class="eyebrow-sq" aria-hidden="true"></span>
+          <span>Modrinth API</span>
+        </div>
+        <h1 class="display section-title" style="margin-top:14px;">Онлайн-конструктор сборок</h1>
+        <p class="hero-lead">
+          Выберите версию Minecraft и загрузчик, добавьте моды, шейдеры и ресурспаки прямо из каталога Modrinth и получите готовую ссылку или код для установки в Milwhy Launcher.
+        </p>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div id="bld-notice" class="notice-bar" style="display:none;" role="status"></div>
+
+        <div id="bld-result" class="split-pane" style="display:none;margin-bottom:20px;border-color:rgba(34,197,94,0.6);">
+          <div class="fact-label" style="margin-top:0;">Сборка готова!</div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:8px;">
+            <div>
+              <div class="mono" style="font-size:1.35rem;color:#4ade80;" id="bld-res-code">-</div>
+              <a href="#" id="bld-res-link" class="mono" style="font-size:0.84rem;word-break:break-all;">-</a>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-sm btn-primary" id="bld-copy-code">Скопировать код</button>
+              <button type="button" class="btn btn-sm" id="bld-copy-link">Скопировать ссылку</button>
+              <a href="#" id="bld-open-btn" class="btn btn-sm">Открыть страницу сборки</a>
+            </div>
+          </div>
+        </div>
+
+        <div class="split-2">
+          <div class="split-pane">
+            <h2 class="display pane-title">Параметры и поиск</h2>
+            <div class="form-stack">
+              <div class="field-group">
+                <label for="bld-name">Название сборки</label>
+                <input id="bld-name" type="text" maxlength="80" placeholder="Например: Уютный Fabric 1.21">
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                <div class="field-group">
+                  <label for="bld-mc">Версия Minecraft</label>
+                  <select id="bld-mc"></select>
+                </div>
+                <div class="field-group">
+                  <label for="bld-loader">Загрузчик</label>
+                  <select id="bld-loader">
+                    <option value="fabric">Fabric</option>
+                    <option value="neoforge">NeoForge</option>
+                    <option value="forge">Forge</option>
+                    <option value="quilt">Quilt</option>
+                    <option value="vanilla">Vanilla</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="dm-tabs" style="margin-top:6px;">
+                <button type="button" class="dm-tab active" data-bld-kind="mod">Моды</button>
+                <button type="button" class="dm-tab" data-bld-kind="shader">Шейдеры</button>
+                <button type="button" class="dm-tab" data-bld-kind="resourcepack">Ресурспаки</button>
+              </div>
+
+              <form id="bld-search-form" style="display:flex;gap:8px;">
+                <input id="bld-query" type="text" placeholder="Поиск на Modrinth (Sodium, Iris, Faithful...)" style="flex:1;">
+                <button type="submit" class="btn btn-primary" id="bld-search-btn">Найти</button>
+              </form>
+
+              <div id="bld-results" style="display:grid;gap:8px;max-height:460px;overflow-y:auto;"></div>
+            </div>
+          </div>
+
+          <div class="split-pane">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+              <h2 class="display pane-title" style="margin:0;">Состав сборки</h2>
+              <span class="mono" style="font-size:0.78rem;color:var(--ink-muted);" id="bld-count">0 элементов</span>
+            </div>
+            <div id="bld-selected" style="display:grid;gap:8px;margin:12px 0 18px;max-height:420px;overflow-y:auto;">
+              <p class="muted-note">Пока пусто. Добавьте моды, шейдеры или ресурспаки из поиска слева.</p>
+            </div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary" id="bld-share-btn" style="flex:1;">Создать ссылку и код</button>
+              <button type="button" class="btn" id="bld-clear-btn">Очистить</button>
+            </div>
+            <p class="muted-note" style="margin-top:10px;">
+              Для установки откройте Milwhy Launcher → раздел «Сборки» → «Поделиться» → «Установить по коду».
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-bottom" style="padding-top:0;">
+      <span>Milwhy Launcher · 2027</span>
+      <span><a href="index.html">Главная</a> · <a href="crash.html">Краш-логи</a> · <a href="docs.html">FAQ</a> · <a href="stats.html">Статистика</a> · <a href="status.html">Статус</a></span>
+    </div>
+  </footer>
+
+  <script src="js/config.js?v=domain-1"></script>
+  <script src="js/main.js?v=012"></script>
+  <script src="js/builder.js?v=1"></script>
+  <script src="js/ai-chat.js?v=1"></script>
+</body>
+</html>

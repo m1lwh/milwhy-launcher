@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="basalt">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Разбор краш-логов / Milwhy Launcher</title>
+  <meta name="description" content="Загрузите crash-report или latest.log и получите понятную причину вылета Minecraft и пошаговое решение с помощью Milwhy AI (Gemini) без установки лаунчера.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://milwhy.lol https://milwhy-launcher-api.onrender.com; connect-src 'self' https://milwhy.lol https://milwhy-launcher-api.onrender.com http://127.0.0.1:8000;">
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Unbounded:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/main.css?v=012">
+  <link rel="stylesheet" href="css/ai-chat.css?v=1">
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a href="index.html" class="brand">
+        <img src="assets/mark.svg" alt="Milwhy" width="24" height="24">
+        <span>Milwhy</span>
+      </a>
+      <nav class="nav" id="site-nav" aria-label="Навигация">
+        <a href="index.html">Главная</a>
+        <a href="builder.html">Конструктор</a>
+        <a href="crash.html" class="active">Краш-логи</a>
+        <a href="docs.html">FAQ</a>
+        <a href="stats.html">Статистика</a>
+        <a href="status.html">Статус</a>
+        <a href="plus.html">PLUS</a>
+        <a href="account.html">Аккаунт</a>
+      </nav>
+      <div class="topbar-actions">
+        <button type="button" class="btn btn-sm btn-ghost mono" id="site-theme-toggle">ПЕРГАМЕНТ</button>
+        <button type="button" class="menu-toggle" id="menu-toggle">МЕНЮ</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="doc-hero">
+      <div class="container">
+        <div class="eyebrow">
+          <span class="eyebrow-sq" aria-hidden="true"></span>
+          <span>Milwhy AI · Gemini</span>
+        </div>
+        <h1 class="display section-title" style="margin-top:14px;">Разбор краш-логов</h1>
+        <p class="hero-lead">
+          Загрузите файл <span class="mono">crash-report</span> или <span class="mono">latest.log</span> либо вставьте текст ошибки. <strong>Milwhy AI</strong> найдёт причину вылета и распишет понятные шаги решения прямо на сайте.
+        </p>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div id="cr-notice" class="notice-bar" style="display:none;" role="status"></div>
+
+        <div class="split-2">
+          <div class="split-pane">
+            <h2 class="display pane-title">Загрузите лог</h2>
+            <form id="cr-form" class="form-stack">
+              <div class="field-group">
+                <label for="cr-file">Файл лога (.txt, .log, до 180 KB)</label>
+                <input id="cr-file" type="file" accept=".txt,.log,text/plain" class="file-input">
+              </div>
+              <div class="field-group">
+                <label for="cr-text">Или вставьте текст краш-лога</label>
+                <textarea id="cr-text" rows="12" placeholder="Paste crash report or latest.log here..."></textarea>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="submit" class="btn btn-primary" id="cr-submit-btn">Разобрать с Milwhy AI</button>
+                <button type="button" class="btn" id="cr-clear-btn">Очистить</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="split-pane">
+            <h2 class="display pane-title">Результат разбора</h2>
+            <div id="cr-placeholder">
+              <p class="muted-note">Загрузите файл или вставьте текст ошибки слева и нажмите «Разобрать с Milwhy AI».</p>
+              <div class="adv-kv" style="margin-top:14px;">
+                <div class="adv-kv-row"><span>Приватность</span><strong>Лог не сохраняется в БД</strong></div>
+                <div class="adv-kv-row"><span>Анализ</span><strong>Gemini API + эвристика</strong></div>
+                <div class="adv-kv-row"><span>Форматы</span><strong class="mono">latest.log / crash-*.txt</strong></div>
+              </div>
+            </div>
+
+            <div id="cr-result" style="display:none;">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+                <span class="dm-tag" id="cr-sev-badge">-</span>
+                <span class="dm-tag dm-tag-van" id="cr-src-badge">-</span>
+              </div>
+              <h3 class="display" style="font-size:1.1rem;margin:0 0 8px;" id="cr-summary">-</h3>
+              <p id="cr-cause" style="margin:0 0 14px;line-height:1.6;"></p>
+              <div id="cr-detected" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px;"></div>
+              <div class="fact-label" style="margin-top:0;">Шаги решения</div>
+              <ol id="cr-steps" style="margin:8px 0 0;padding-left:20px;display:grid;gap:8px;line-height:1.55;"></ol>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-bottom" style="padding-top:0;">
+      <span>Milwhy Launcher · 2027</span>
+      <span><a href="index.html">Главная</a> · <a href="builder.html">Конструктор</a> · <a href="docs.html">FAQ</a> · <a href="status.html">Статус</a></span>
+    </div>
+  </footer>
+
+  <script src="js/config.js?v=domain-1"></script>
+  <script src="js/main.js?v=012"></script>
+  <script src="js/crash.js?v=1"></script>
+  <script src="js/ai-chat.js?v=1"></script>
+</body>
+</html>

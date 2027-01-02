@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Milwhy PLUS - Подписка и автоактивация</title>
-  <meta name="description" content="Подписка Milwhy PLUS: мониторинг FPS/RAM/CPU, отчёты Milwhy AI, чат с ИИ внутри лаунчера (100/500 сообщений в неделю или безлимит) и голубой бейдж PLUS.">
+  <title>Milwhy PLUS - Подписка, лимиты и роль в Discord</title>
+  <meta name="description" content="Подписка Milwhy PLUS: Milwhy AI (100/500 в нед. или безлимит), витрина сборок (3/10/∞), e4mc кооп-серверы (2/5/15), темы сообщества (5/15/50), бейдж и роль PLUS в Discord.">
   <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=Unbounded:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/main.css?v=plus-1">
+  <link rel="stylesheet" href="css/main.css?v=plus-2">
 </head>
 <body>
   <header class="topbar">
@@ -20,8 +20,12 @@
       </a>
 
       <nav class="nav" id="site-nav" aria-label="Навигация">
-        <a href="index.html#screenshots">Скриншоты</a>
         <a href="index.html#download">Скачать</a>
+        <a href="builder.html">Конструктор</a>
+        <a href="crash.html">Краш-логи</a>
+        <a href="docs.html">FAQ</a>
+        <a href="stats.html">Статистика</a>
+        <a href="status.html">Статус</a>
         <a href="plus.html" class="active">PLUS</a>
         <a href="account.html">Аккаунт</a>
       </nav>
@@ -46,22 +50,56 @@
         </div>
         <h1 class="display section-title" style="margin-top:14px;">Подписка Milwhy PLUS</h1>
         <p class="hero-lead">
-          Полный мониторинг производительности во время игры с умными кнопками действий, отчёты и живой чат с <strong>Milwhy AI</strong> (100/500 сообщений в неделю или безлимит навсегда), а также переливающийся голубой бейдж <strong>PLUS</strong> рядом с вашим ником.
+          Мониторинг FPS/RAM/CPU с умными действиями <strong>Milwhy AI</strong>, живой чат с ИИ (100/500 в нед. или безлимит), расширенные лимиты на витрину сборок, e4mc кооп-серверы и темы сообщества, бейдж <strong>PLUS</strong> и автоматическая <strong>роль PLUS в Discord</strong>.
         </p>
       </div>
     </section>
 
     <section class="section">
       <div class="container">
+        <div id="plus-discord-gate" class="split-pane" style="margin-bottom:22px;border-color:rgba(114,137,218,0.6);">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+            <div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span class="dm-tag" style="background:rgba(114,137,218,0.22);color:#9fb2ff;border:1px solid rgba(114,137,218,0.5);">DISCORD</span>
+                <strong style="font-size:1.02rem;" id="discord-gate-title">Обязательная привязка Discord (Milwhy Bot)</strong>
+              </div>
+              <p class="muted-note" id="discord-gate-desc" style="margin:6px 0 0;">
+                Перед покупкой PLUS привяжите свой аккаунт Milwhy к <strong>Milwhy Bot</strong>. После оплаты вам автоматически выдастся роль <strong>PLUS</strong> в Discord (ID роли: <span class="mono">1588845375677268048</span>).
+              </p>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;" id="discord-gate-actions">
+              <button type="button" class="btn btn-sm btn-primary" id="discord-oauth-btn" style="display:none;">Привязать через Discord</button>
+              <button type="button" class="btn btn-sm" id="discord-code-btn" style="display:none;">Код для Milwhy Bot</button>
+              <button type="button" class="btn btn-sm" id="discord-recheck-btn" style="display:none;">Проверить привязку</button>
+              <button type="button" class="btn btn-sm" id="discord-sync-role-btn" style="display:none;">Обновить роль</button>
+              <a href="account.html" class="btn btn-sm btn-primary" id="discord-login-link">Войти в аккаунт</a>
+            </div>
+          </div>
+          <div id="discord-code-box" style="display:none;margin-top:12px;border:1px solid var(--border);padding:12px;background:var(--surface);">
+            <div class="mono" style="font-size:0.82rem;color:var(--ink-muted);">Отправьте эту команду боту <strong>Milwhy Bot</strong> на нашем Discord-сервере:</div>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px;">
+              <strong class="mono" style="font-size:1.15rem;color:#7ee8ff;" id="discord-code-cmd">/link --------</strong>
+              <button type="button" class="btn btn-sm" id="discord-copy-cmd">Скопировать команду</button>
+              <a href="https://discord.gg/JNFGarY2VF" target="_blank" rel="noopener noreferrer" class="btn btn-sm">Открыть Discord</a>
+            </div>
+            <div class="mono" style="font-size:0.75rem;color:var(--ink-muted);margin-top:6px;">Код действует 15 минут. После ввода команды нажмите «Проверить привязку».</div>
+          </div>
+        </div>
+
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin-bottom:24px;">
           <div class="split-pane" data-tier-card="month" style="display:flex;flex-direction:column;justify-content:space-between;gap:12px;">
             <div>
               <div class="mono" style="font-size:0.75rem;color:var(--ink-muted);text-transform:uppercase;">Тариф 1 месяц</div>
               <div class="display" style="font-size:1.7rem;margin-top:8px;">119 ₽</div>
               <div class="mono" style="font-size:0.86rem;color:var(--ink-muted);margin-top:2px;">$2.37 · 30 дней</div>
-              <p style="font-size:0.84rem;color:var(--ink-muted);margin:10px 0 0;line-height:1.5;">
-                Попробуйте все функции PLUS: мониторинг с ИИ-кнопками, чат (100 сообщений/нед.) и бейдж PLUS.
-              </p>
+              <ul style="font-size:0.82rem;color:var(--ink-muted);margin:10px 0 0;padding-left:18px;line-height:1.55;">
+                <li>Milwhy AI: <strong>100 сообщений / нед.</strong></li>
+                <li>Витрина сборок: <strong>3 сборки</strong></li>
+                <li>Кооп-серверы e4mc: <strong>2 одновременно</strong></li>
+                <li>Темы сообщества: <strong>5 тем</strong></li>
+                <li>Бейдж и роль <strong>PLUS</strong> в Discord</li>
+              </ul>
             </div>
             <button type="button" class="btn btn-primary" data-select-tier="month" data-tier-label="1 месяц" data-tier-price="119 ₽ / $2.37">
               Выбрать 1 месяц
@@ -77,9 +115,13 @@
               <div class="mono" style="font-size:0.86rem;color:var(--ink-muted);text-decoration:line-through;margin-top:8px;">1428 ₽ / $17.02</div>
               <div class="display" style="font-size:1.7rem;color:#7ee8ff;">999 ₽</div>
               <div class="mono" style="font-size:0.86rem;color:var(--ink-muted);margin-top:2px;">$12 · 365 дней</div>
-              <p style="font-size:0.84rem;color:var(--ink-muted);margin:10px 0 0;line-height:1.5;">
-                Полный год PLUS со скидкой: 500 сообщений в неделю, умный разбор крашей и бейдж PLUS.
-              </p>
+              <ul style="font-size:0.82rem;color:var(--ink-muted);margin:10px 0 0;padding-left:18px;line-height:1.55;">
+                <li>Milwhy AI: <strong>500 сообщений / нед.</strong></li>
+                <li>Витрина сборок: <strong>10 сборок</strong></li>
+                <li>Кооп-серверы e4mc: <strong>5 одновременно</strong></li>
+                <li>Темы сообщества: <strong>15 тем</strong></li>
+                <li>Бейдж и роль <strong>PLUS</strong> в Discord</li>
+              </ul>
             </div>
             <button type="button" class="btn btn-primary" data-select-tier="year" data-tier-label="1 год" data-tier-price="999 ₽ / $12">
               Выбрать 1 год
@@ -95,14 +137,77 @@
               <div class="mono" style="font-size:0.86rem;color:var(--ink-muted);text-decoration:line-through;margin-top:8px;">10000 ₽ / $120</div>
               <div class="display" style="font-size:1.7rem;color:#ffd166;">5000 ₽</div>
               <div class="mono" style="font-size:0.86rem;color:var(--ink-muted);margin-top:2px;">$60 · без срока действия</div>
-              <p style="font-size:0.84rem;color:var(--ink-muted);margin:10px 0 0;line-height:1.5;">
-                Один раз и навсегда: PLUS не истекает, бесконечные сообщения в чате Milwhy AI.
-              </p>
+              <ul style="font-size:0.82rem;color:var(--ink-muted);margin:10px 0 0;padding-left:18px;line-height:1.55;">
+                <li>Milwhy AI: <strong>безлимитно</strong></li>
+                <li>Витрина сборок: <strong>без лимита (∞)</strong></li>
+                <li>Кооп-серверы e4mc: <strong>15 одновременно</strong></li>
+                <li>Темы сообщества: <strong>50 тем</strong></li>
+                <li>Бейдж и роль <strong>PLUS</strong> навсегда</li>
+              </ul>
             </div>
             <button type="button" class="btn btn-primary" data-select-tier="lifetime" data-tier-label="Навсегда" data-tier-price="5000 ₽ / $60">
               Выбрать навсегда
             </button>
           </div>
+        </div>
+
+        <div class="split-pane" style="margin-bottom:24px;overflow-x:auto;">
+          <h2 class="display pane-title" style="margin-bottom:12px;">Сравнение тарифов</h2>
+          <table class="ledger">
+            <thead>
+              <tr>
+                <th>Возможность</th>
+                <th>Бесплатный</th>
+                <th>PLUS 1 мес</th>
+                <th>PLUS 1 год</th>
+                <th>PLUS Навсегда</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Чат с Milwhy AI</td>
+                <td>Нет</td>
+                <td>100 / нед.</td>
+                <td>500 / нед.</td>
+                <td><strong>Безлимит (∞)</strong></td>
+              </tr>
+              <tr>
+                <td>Мониторинг FPS/RAM/CPU + ИИ-кнопки</td>
+                <td>1 пробный запуск</td>
+                <td>Да</td>
+                <td>Да</td>
+                <td>Да</td>
+              </tr>
+              <tr>
+                <td>Публичная витрина сборок</td>
+                <td>1 сборка</td>
+                <td>3 сборки</td>
+                <td>10 сборок</td>
+                <td><strong>Без лимита (∞)</strong></td>
+              </tr>
+              <tr>
+                <td>Кооп-серверы e4mc одновременно</td>
+                <td>1 сервер</td>
+                <td>2 сервера</td>
+                <td>5 серверов</td>
+                <td><strong>15 серверов</strong></td>
+              </tr>
+              <tr>
+                <td>Загрузка тем сообщества</td>
+                <td>1 тема</td>
+                <td>5 тем</td>
+                <td>15 тем</td>
+                <td><strong>50 тем</strong></td>
+              </tr>
+              <tr>
+                <td>Бейдж и роль PLUS в Discord</td>
+                <td>Нет</td>
+                <td>Да</td>
+                <td>Да</td>
+                <td><strong>Навсегда</strong></td>
+              </tr>
+            </tbody>
+          </table>
         </div>
 
         <div id="plus-warning-box" role="alert" style="border:2px solid #ef4444;background:rgba(239,68,68,0.12);padding:20px 22px;margin-bottom:26px;">
@@ -121,16 +226,16 @@
 
         <div class="split-2">
           <div class="split-pane">
-            <h2 class="display pane-title">Что даёт PLUS</h2>
+            <h2 class="display pane-title">Как выдаётся роль PLUS в Discord</h2>
             <div class="adv-kv" style="margin-top:0;">
-              <div class="adv-kv-row"><span>Мониторинг в игре</span><strong>FPS, RAM и CPU графики</strong></div>
-              <div class="adv-kv-row"><span>Умный разбор краша</span><strong>ИИ-кнопки: мод, Java, конфликты</strong></div>
-              <div class="adv-kv-row"><span>Чат с ИИ в лаунчере</span><strong>100 / 500 в нед. / ∞ навсегда</strong></div>
-              <div class="adv-kv-row"><span>Бейдж рядом с ником</span><strong><span class="dm-tag dm-tag-plus">PLUS</span> на сайте и в лаунчере</strong></div>
-              <div class="adv-kv-row"><span>Тарифы</span><strong class="mono">119 ₽ / 999 ₽ / 5000 ₽</strong></div>
+              <div class="adv-kv-row"><span>Шаг 1</span><strong>Войдите в аккаунт Milwhy</strong></div>
+              <div class="adv-kv-row"><span>Шаг 2</span><strong>Привяжите Discord к Milwhy Bot</strong></div>
+              <div class="adv-kv-row"><span>Шаг 3</span><strong>Оплатите выбранный тариф</strong></div>
+              <div class="adv-kv-row"><span>Шаг 4</span><strong>Нажмите «Проверить платёж»</strong></div>
+              <div class="adv-kv-row"><span>ID роли PLUS</span><strong class="mono">1588845375677268048</strong></div>
             </div>
             <p style="margin:16px 0 0;font-size:0.86rem;color:var(--ink-muted);line-height:1.55;">
-              Бейдж <strong>PLUS</strong> и доступ к ИИ привязаны <strong>только к аккаунтам Milwhy Launcher</strong>. Если другой игрок зайдёт с пиратского аккаунта или Ely.by с тем же ником, привилегии и плашка PLUS у него не появятся.
+              Бейдж <strong>PLUS</strong> и доступ к <strong>Milwhy AI</strong> привязаны <strong>только к аккаунтам Milwhy Launcher</strong>. После привязки Discord роль автоматически выдаётся на нашем сервере и снимается, если срок подписки истёк.
             </p>
           </div>
 
@@ -152,8 +257,8 @@
             </div>
 
             <div style="display:grid;gap:10px;">
-              <button type="button" id="plus-pay-btn" class="btn btn-primary" style="text-align:center;width:100%;">
-                Перейти к оплате DonationAlerts (119 ₽ / $2.37)
+              <button type="button" id="plus-pay-btn" class="btn btn-primary" style="text-align:center;width:100%;" disabled>
+                Сначала привяжите Discord к Milwhy Bot
               </button>
               <button type="button" class="btn" id="plus-check-btn">
                 Я оплатил - проверить платёж
@@ -165,8 +270,8 @@
               <ol style="margin:6px 0 0;padding-left:18px;display:grid;gap:4px;">
                 <li>Сначала система проверяет <strong>ник отправителя</strong> доната, а если не нашла - ищет ник в <strong>комментарии</strong>.</li>
                 <li>Сумма определяет тариф автоматически: <strong>от 5000 ₽ / $60</strong> = Навсегда, <strong>от 999 ₽ / $12</strong> = 1 год, <strong>от 119 ₽ / $2.37</strong> = 1 месяц.</li>
-                <li>Лимит <strong>100 сообщений</strong> в чате ИИ автоматически сбрасывается каждые <strong>7 дней</strong>.</li>
-                <li>Если ника нет ни в поле ника, ни в комментарии - платёж считается поддержкой проекта. Спасибо!</li>
+                <li>Лимит сообщений в чате <strong>Milwhy AI</strong> автоматически сбрасывается каждые <strong>7 дней</strong> (для Навсегда - безлимит).</li>
+                <li>После активации роль <strong>PLUS</strong> автоматически выдаётся привязанному аккаунту Discord.</li>
               </ol>
             </div>
           </div>
@@ -178,7 +283,7 @@
   <footer class="footer">
     <div class="container footer-bottom" style="padding-top:0;">
       <span>Milwhy Launcher · 2027</span>
-      <span><a href="index.html">Главная</a> · <a href="account.html">Аккаунт</a> · <a href="offer.html">Оферта</a> · <a href="privacy.html">Данные</a></span>
+      <span><a href="index.html">Главная</a> · <a href="account.html">Аккаунт</a> · <a href="docs.html">FAQ</a> · <a href="status.html">Статус</a> · <a href="offer.html">Оферта</a> · <a href="privacy.html">Данные</a></span>
     </div>
   </footer>
 
@@ -208,6 +313,6 @@
 
   <script src="js/config.js?v=domain-1"></script>
   <script src="js/main.js?v=012"></script>
-  <script src="js/plus.js?v=5"></script>
+  <script src="js/plus.js?v=6"></script>
 </body>
 </html>

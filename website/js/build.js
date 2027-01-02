@@ -89,6 +89,13 @@
     codeEl.textContent = currentCode;
     var build = data.build || {};
     var projects = Array.isArray(build.projects) ? build.projects : [];
+    if (!projects.length) {
+      [].concat(build.mods || [], build.shaders || [], build.resourcepacks || []).forEach(function (it) {
+        if (it && (it.title || it.slug || it.filename)) {
+          projects.push({ name: it.title || it.slug || it.filename, source: it.source || "modrinth" });
+        }
+      });
+    }
     var configs = Array.isArray(build.config_files) ? build.config_files : [];
     summaryEl.textContent = "Модов и проектов: " + projects.length + ". Конфигов: " + configs.length + ".";
     metaEl.textContent = "";

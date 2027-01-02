@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="basalt">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>База знаний и FAQ / Milwhy Launcher</title>
+  <meta name="description" content="База знаний и FAQ Milwhy Launcher с поиском: установка, краши, выбор Java, моды, сборки, аккаунт, безопасность, PLUS и привязка Discord.">
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Unbounded:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/main.css?v=012">
+  <link rel="stylesheet" href="css/ai-chat.css?v=1">
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a href="index.html" class="brand">
+        <img src="assets/mark.svg" alt="Milwhy" width="24" height="24">
+        <span>Milwhy</span>
+      </a>
+      <nav class="nav" id="site-nav" aria-label="Навигация">
+        <a href="index.html">Главная</a>
+        <a href="builder.html">Конструктор</a>
+        <a href="crash.html">Краш-логи</a>
+        <a href="docs.html" class="active">FAQ</a>
+        <a href="stats.html">Статистика</a>
+        <a href="status.html">Статус</a>
+        <a href="plus.html">PLUS</a>
+        <a href="account.html">Аккаунт</a>
+      </nav>
+      <div class="topbar-actions">
+        <button type="button" class="btn btn-sm btn-ghost mono" id="site-theme-toggle">ПЕРГАМЕНТ</button>
+        <button type="button" class="menu-toggle" id="menu-toggle">МЕНЮ</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="doc-hero">
+      <div class="container">
+        <div class="eyebrow">
+          <span class="eyebrow-sq" aria-hidden="true"></span>
+          <span>Документация</span>
+        </div>
+        <h1 class="display section-title" style="margin-top:14px;">База знаний и FAQ</h1>
+        <p class="hero-lead">
+          Понятные пошаговые инструкции по установке, крашам, Java, модам, сборкам, аккаунту и подписке PLUS.
+        </p>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div class="split-pane" style="margin-bottom:20px;">
+          <input id="docs-search" type="search" placeholder="Поиск по статьям (например: Java 21, Fabric, краш, e4mc, 2FA, Discord)..." style="width:100%;">
+          <div id="docs-cats" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;"></div>
+        </div>
+        <div id="docs-list" style="display:grid;gap:12px;"></div>
+        <p id="docs-empty" class="muted-note" style="display:none;margin-top:16px;">По вашему запросу ничего не найдено. Попробуйте другой запрос или <a href="crash.html">разбор краш-логов</a>.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-bottom" style="padding-top:0;">
+      <span>Milwhy Launcher · 2027</span>
+      <span><a href="index.html">Главная</a> · <a href="crash.html">Краш-логи</a> · <a href="status.html">Статус</a> · <a href="plus.html">PLUS</a></span>
+    </div>
+  </footer>
+
+  <script src="js/config.js?v=domain-1"></script>
+  <script src="js/main.js?v=012"></script>
+  <script src="js/docs.js?v=1"></script>
+  <script src="js/ai-chat.js?v=1"></script>
+</body>
+</html>

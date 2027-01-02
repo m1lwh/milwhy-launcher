@@ -91,5 +91,20 @@ class Settings:
             15, int(os.getenv("DONATION_ALERTS_CACHE_SEC", "60"))
         )
 
+        self.discord_client_id: str = os.getenv("DISCORD_CLIENT_ID", "").strip()
+        self.discord_client_secret: str = os.getenv("DISCORD_CLIENT_SECRET", "").strip()
+        self.discord_bot_token: str = os.getenv("DISCORD_BOT_TOKEN", "").strip()
+        self.discord_bot_secret: str = os.getenv("DISCORD_BOT_SECRET", "").strip()
+        self.discord_guild_id: str = os.getenv("DISCORD_GUILD_ID", "").strip()
+        self.discord_plus_role_id: str = (
+            os.getenv("DISCORD_PLUS_ROLE_ID", "1588845375677268048").strip()
+            or "1588845375677268048"
+        )
+        self.discord_redirect_uri: str = (
+            os.getenv("DISCORD_REDIRECT_URI", "").strip()
+            or f"{self.public_base_url}/discord/link/callback"
+        )
+        self.discord_bot_invite_url: str = os.getenv("DISCORD_BOT_INVITE_URL", "").strip()
+
 
 settings = Settings()

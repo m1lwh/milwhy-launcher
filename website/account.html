@@ -22,11 +22,14 @@
       </a>
       <nav class="nav" id="site-nav" aria-label="Навигация">
         <a href="index.html">Главная</a>
+        <a href="builder.html">Конструктор</a>
+        <a href="crash.html">Краш-логи</a>
+        <a href="docs.html">FAQ</a>
+        <a href="stats.html">Статистика</a>
+        <a href="status.html">Статус</a>
         <a href="account.html" class="active">Аккаунт</a>
         <a href="profile.html">Профили</a>
         <a href="admin.html" id="nav-admin-link" style="display:none;">Админ</a>
-        <a href="offer.html">Оферта</a>
-        <a href="privacy.html">Данные</a>
       </nav>
       <div class="topbar-actions">
         <a href="https://discord.gg/JNFGarY2VF" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-ghost" title="Discord" aria-label="Discord" style="padding:0 9px;">
@@ -72,6 +75,10 @@
                 <label for="auth-password">Пароль (от 8 символов, буквы и цифры)</label>
                 <input id="auth-password" type="password" autocomplete="current-password" minlength="8" maxlength="128" required>
               </div>
+              <div class="field-group" id="auth-2fa-group" style="display:none;">
+                <label for="auth-totp">Код 2FA (6 цифр) или код восстановления</label>
+                <input id="auth-totp" type="text" autocomplete="one-time-code" maxlength="20" placeholder="123456 или XXXXX-XXXXX">
+              </div>
               <div style="margin-top:4px;">
                 <button type="submit" class="btn btn-primary" id="auth-submit-btn">Войти</button>
               </div>
@@ -114,7 +121,7 @@
                 <span class="mono" style="font-size:0.76rem;color:var(--ink-muted);" id="plus-promo-status">от 119 ₽ / $2.37</span>
               </div>
               <p class="release-desc" id="plus-promo-desc" style="margin:0;">
-                Мониторинг FPS / RAM / CPU с умными кнопками действий <strong>Milwhy AI</strong>, живой чат с ИИ (100/500 сообщений в неделю или безлимит навсегда) и переливающийся голубой бейдж <strong>PLUS</strong>.
+                Мониторинг FPS/RAM/CPU с умными кнопками <strong>Milwhy AI</strong>, чат (100/500 в нед. или безлимит), витрина сборок (3/10/∞), e4mc-серверы (2/5/15), темы сообщества (5/15/50), бейдж и <strong>роль PLUS в Discord</strong>.
               </p>
               <div class="mono" style="margin-top:8px;display:flex;flex-wrap:wrap;gap:12px;font-size:0.78rem;">
                 <span>1 мес: <strong>119 ₽ / $2.37</strong></span>
@@ -127,7 +134,13 @@
             </div>
           </div>
 
-          <div class="split-2">
+          <div class="dm-tabs" id="acc-section-tabs" style="margin-bottom:18px;">
+            <button type="button" class="dm-tab active" data-acc-tab="profile">Профиль и скин</button>
+            <button type="button" class="dm-tab" data-acc-tab="messages">Чаты с друзьями <span id="dm-unread-pill" class="dm-tag dm-tag-plus" style="display:none;margin-left:4px;">0</span></button>
+            <button type="button" class="dm-tab" data-acc-tab="security">Безопасность и 2FA</button>
+          </div>
+
+          <div id="acc-panel-profile" class="split-2">
             <div class="split-pane">
               <h2 class="display pane-title">Настройки профиля</h2>
               <form id="profile-form" class="form-stack">
@@ -247,6 +260,91 @@
               </div>
             </div>
           </div>
+
+          <div id="acc-panel-messages" style="display:none;">
+            <div class="split-2" style="grid-template-columns:minmax(220px,300px) 1fr;">
+              <div class="split-pane">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
+                  <h2 class="display pane-title" style="margin:0;">Диалоги</h2>
+                  <button type="button" class="btn btn-sm" id="dm-refresh-btn">Обновить</button>
+                </div>
+                <div id="dm-conv-list" style="display:grid;gap:6px;max-height:460px;overflow-y:auto;">
+                  <p class="muted-note">Загрузка...</p>
+                </div>
+              </div>
+              <div class="split-pane" style="display:flex;flex-direction:column;gap:10px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                  <h2 class="display pane-title" style="margin:0;" id="dm-peer-title">Выберите друга</h2>
+                </div>
+                <div id="dm-thread" style="display:grid;gap:8px;max-height:380px;min-height:240px;overflow-y:auto;padding:8px;border:1px solid var(--border);background:var(--surface);">
+                  <p class="muted-note">Сообщения сохраняются на сервере и доставляются, даже если друг сейчас не в сети.</p>
+                </div>
+                <form id="dm-send-form" style="display:flex;gap:8px;">
+                  <input id="dm-input" type="text" maxlength="1000" placeholder="Написать сообщение..." style="flex:1;" disabled>
+                  <button type="submit" class="btn btn-primary" id="dm-send-btn" disabled>Отправить</button>
+                </form>
+              </div>
+            </div>
+          </div>
+
+          <div id="acc-panel-security" style="display:none;">
+            <div class="split-2">
+              <div class="split-pane">
+                <h2 class="display pane-title">Двухфакторная защита (2FA)</h2>
+                <p class="muted-note" id="sec-2fa-status">Проверяем статус 2FA...</p>
+                <div id="sec-2fa-actions" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+                  <button type="button" class="btn btn-primary btn-sm" id="sec-2fa-setup-btn" style="display:none;">Настроить 2FA</button>
+                </div>
+                <div id="sec-2fa-setup-box" style="display:none;margin-top:12px;border:1px solid var(--border);padding:12px;background:var(--surface);">
+                  <div class="mono" style="font-size:0.78rem;color:var(--ink-muted);">Добавьте этот секретный ключ в Google Authenticator / Aegis / Authy:</div>
+                  <div class="mono" style="font-size:1.05rem;color:#7ee8ff;margin:8px 0;word-break:break-all;" id="sec-2fa-secret">-</div>
+                  <form id="sec-2fa-enable-form" style="display:flex;gap:8px;flex-wrap:wrap;">
+                    <input id="sec-2fa-code" type="text" maxlength="6" placeholder="6-значный код" style="flex:1;min-width:140px;" required>
+                    <button type="submit" class="btn btn-primary btn-sm">Включить 2FA</button>
+                  </form>
+                </div>
+                <div id="sec-recovery-box" style="display:none;margin-top:12px;border:1px solid rgba(245,158,11,0.6);padding:12px;background:rgba(245,158,11,0.08);">
+                  <strong style="font-size:0.88rem;color:#fbbf24;">Сохраните одноразовые коды восстановления (показываются один раз):</strong>
+                  <pre class="mono" id="sec-recovery-codes" style="margin:8px 0;font-size:0.85rem;white-space:pre-wrap;"></pre>
+                  <button type="button" class="btn btn-sm" id="sec-copy-recovery">Скопировать коды</button>
+                </div>
+                <form id="sec-2fa-disable-form" class="form-stack" style="display:none;margin-top:14px;">
+                  <div class="field-group">
+                    <label for="sec-dis-pw">Пароль (для отключения 2FA или новых кодов)</label>
+                    <input id="sec-dis-pw" type="password" required>
+                  </div>
+                  <div class="field-group">
+                    <label for="sec-dis-code">Код 2FA (6 цифр) или код восстановления</label>
+                    <input id="sec-dis-code" type="text" required>
+                  </div>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    <button type="button" class="btn btn-sm" id="sec-regen-codes-btn">Новые коды восстановления</button>
+                    <button type="submit" class="btn btn-sm btn-danger">Отключить 2FA</button>
+                  </div>
+                </form>
+
+                <div class="pane-divider"></div>
+                <h2 class="display pane-title">Привязка Discord (роль PLUS)</h2>
+                <p class="muted-note" id="sec-discord-info">Проверяем статус...</p>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+                  <a href="plus.html" class="btn btn-sm btn-primary">Управление на странице PLUS</a>
+                  <button type="button" class="btn btn-sm btn-danger" id="sec-discord-unlink-btn" style="display:none;">Отвязать Discord</button>
+                </div>
+              </div>
+
+              <div class="split-pane">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+                  <h2 class="display pane-title" style="margin:0;">Активные устройства</h2>
+                  <button type="button" class="btn btn-sm btn-danger" id="sec-logout-all-btn">Выйти со всех сессий</button>
+                </div>
+                <div id="sec-sessions-list" style="display:grid;gap:8px;margin-bottom:16px;"></div>
+
+                <div class="pane-divider"></div>
+                <h2 class="display pane-title" style="margin-bottom:10px;">История входов</h2>
+                <div id="sec-logins-list" style="display:grid;gap:6px;max-height:300px;overflow-y:auto;"></div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -262,7 +360,8 @@
   <script src="js/config.js?v=domain-1"></script>
   <script src="js/vendor/skinview3d.bundle.js"></script>
   <script src="js/main.js?v=012"></script>
-  <script src="js/account.js?v=session-5"></script>
+  <script src="js/account.js?v=session-6"></script>
+  <script src="js/account-extra.js?v=1"></script>
   <script src="js/ai-chat.js?v=1"></script>
 </body>
 </html>

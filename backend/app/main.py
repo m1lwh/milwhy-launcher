@@ -107,6 +107,7 @@ async def security_headers(request: Request, call_next):
 class AuthBody(BaseModel):
     username: str = Field(min_length=1, max_length=64)
     password: str = Field(min_length=1, max_length=256)
+    totp_code: str | None = Field(default=None, max_length=32)
 
 
 class RefreshBody(BaseModel):
@@ -334,6 +335,10 @@ def _public_user(row: dict[str, Any]) -> dict[str, Any]:
         "plus_ai_unlimited": ai_unlimited,
         "plus_ai_reset_at": ai_reset_at,
         "playtime_secs": int(row.get("playtime_secs") or 0),
+        "discord_linked": bool((row.get("discord_user_id") or "").strip()),
+        "discord_username": (row.get("discord_username") or "").strip(),
+        "discord_plus_role_id": settings.discord_plus_role_id,
+        "totp_enabled": bool(int(row.get("totp_enabled") or 0)),
         "created_at": row["created_at"],
     }
 
@@ -410,13 +415,17 @@ def _issue_session(
     fam = family_id or _uuid.uuid4().hex
     raw_refresh = generate_refresh_token()
     token_hash = hash_refresh_token(raw_refresh)
+    from .security_center import mask_ip as _mask_ip, short_ua as _short_ua
+
     expires_at = now + settings.refresh_token_ttl_days * 86400
+    ua = _short_ua(request.headers.get("user-agent") or "")
+    ip_m = _mask_ip(_client_ip(request))
     db.execute(
         """
-        INSERT INTO refresh_tokens (user_id, family_id, token_hash, expires_at, created_at)
-        VALUES (%s, %s, %s, %s, %s)
+        INSERT INTO refresh_tokens (user_id, family_id, token_hash, expires_at, user_agent, ip_masked, last_used_at, created_at)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
         """,
-        (user["id"], fam, token_hash, expires_at, now),
+        (user["id"], fam, token_hash, expires_at, ua, ip_m, now, now),
     )
     access = create_access_token(
         int(user["id"]), user["uuid"], user["username"], int(user.get("token_version") or 0)
@@ -841,6 +850,11 @@ def _process_donations_for_plus(items: list[dict[str, Any]]) -> list[dict[str, A
             "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
             (donation_id, uid, user["username"], donor_name, amount, currency, status_code, now),
         )
+        try:
+            from .discord_roles import sync_discord_plus_role_sync
+            sync_discord_plus_role_sync(user.get("discord_user_id"), True)
+        except Exception:
+            pass
         results.append(
             {
                 "donation_id": donation_id,
@@ -1001,9 +1015,30 @@ def login(body: AuthBody, request: Request, response: Response) -> dict[str, Any
         raise HTTPException(status_code=429, detail="Слишком много попыток входа, подождите 5 минут")
 
     user = db.query_one("SELECT * FROM users WHERE username_lower = %s", (u_lower,))
+    ua = request.headers.get("user-agent") or ""
+    from .security_center import record_login_event, verify_and_consume_second_factor
+
     if not user or not verify_password(body.password, user["password_hash"]):
+        record_login_event(int(user["id"]) if user else None, u_lower, ip, ua, False, "bad_password")
         raise HTTPException(status_code=401, detail="Неверный логин или пароль")
 
+    if bool(int(user.get("totp_enabled") or 0)):
+        ok, why = verify_and_consume_second_factor(user, body.totp_code)
+        if not ok:
+            if why == "missing":
+                raise HTTPException(
+                    status_code=401,
+                    detail="Требуется код 2FA из приложения или код восстановления",
+                    headers={"X-2FA-Required": "1"},
+                )
+            record_login_event(int(user["id"]), u_lower, ip, ua, False, "bad_2fa")
+            raise HTTPException(
+                status_code=401,
+                detail="Неверный код 2FA или код восстановления",
+                headers={"X-2FA-Required": "1"},
+            )
+
+    record_login_event(int(user["id"]), u_lower, ip, ua, True, "ok")
     return _issue_session(request, response, user)
 
 
@@ -1589,23 +1624,41 @@ def get_shared_build(code: str) -> dict[str, Any]:
     if not re.fullmatch(r"[A-Z0-9]{4,16}", norm):
         raise HTTPException(status_code=404, detail="Код сборки не найден")
     row = db.query_one("SELECT * FROM shared_builds WHERE code = %s", (norm,))
-    if not row:
+    if row:
+        db.execute("UPDATE shared_builds SET uses = uses + 1 WHERE id = %s", (row["id"],))
+        try:
+            build = json.loads(row.get("payload_json") or "{}")
+        except Exception:
+            build = {}
+        return {
+            "code": row["code"],
+            "name": row["name"],
+            "mc_version": row["mc_version"],
+            "loader": row["loader"],
+            "owner_name": row["owner_name"],
+            "is_owner": row["owner_name"].lower() == "m1lwh",
+            "build": build,
+            "uses": int(row.get("uses") or 0) + 1,
+            "created_at": int(row.get("created_at") or 0),
+        }
+    wrow = db.query_one("SELECT * FROM web_builds WHERE code = %s", (norm,))
+    if not wrow:
         raise HTTPException(status_code=404, detail="Код сборки не найден")
-    db.execute("UPDATE shared_builds SET uses = uses + 1 WHERE id = %s", (row["id"],))
+    db.execute("UPDATE web_builds SET uses = uses + 1 WHERE id = %s", (wrow["id"],))
     try:
-        build = json.loads(row.get("payload_json") or "{}")
+        build = json.loads(wrow.get("payload_json") or "{}")
     except Exception:
         build = {}
     return {
-        "code": row["code"],
-        "name": row["name"],
-        "mc_version": row["mc_version"],
-        "loader": row["loader"],
-        "owner_name": row["owner_name"],
-        "is_owner": row["owner_name"].lower() == "m1lwh",
+        "code": wrow["code"],
+        "name": wrow["name"],
+        "mc_version": wrow["mc_version"],
+        "loader": wrow["loader"],
+        "owner_name": wrow["owner_name"],
+        "is_owner": str(wrow.get("owner_name") or "").lower() == "m1lwh",
         "build": build,
-        "uses": int(row.get("uses") or 0) + 1,
-        "created_at": int(row.get("created_at") or 0),
+        "uses": int(wrow.get("uses") or 0) + 1,
+        "created_at": int(wrow.get("created_at") or 0),
     }
 
 
@@ -2100,6 +2153,11 @@ def admin_set_user_subscription(
             (now + PLUS_AI_RESET_PERIOD_SEC, user_id),
         )
     updated = db.query_one("SELECT * FROM users WHERE id = %s", (user_id,)) or target
+    try:
+        from .discord_roles import sync_discord_plus_role_sync
+        sync_discord_plus_role_sync(updated.get("discord_user_id"), tier != "none")
+    except Exception:
+        pass
     return {"ok": True, "user": _public_user(updated)}
 
 
@@ -2644,6 +2702,30 @@ app.include_router(
         is_owner_fn=_is_owner_user,
         has_plus_fn=_has_active_plus,
         effective_tier_fn=_effective_plus_tier,
+    )
+)
+
+from .discord_roles import build_discord_router
+from .security_center import build_security_router
+from .site_tools import build_site_tools_router
+
+app.include_router(
+    build_discord_router(
+        current_user_dep=current_user,
+        has_plus_fn=_has_active_plus,
+    )
+)
+app.include_router(
+    build_security_router(
+        current_user_dep=current_user,
+        clear_cookie_fn=_clear_refresh_cookie,
+    )
+)
+app.include_router(
+    build_site_tools_router(
+        optional_user_dep=optional_user,
+        require_admin_dep=require_admin,
+        presence_hub_ref=presence_hub,
     )
 )
 

@@ -360,8 +360,81 @@
     renderModeration();
   }
 
+  async function loadIncidents() {
+    var box = document.getElementById("adm-incidents");
+    if (!box) return;
+    try {
+      var r = await fetch(API + "/status", { cache: "no-store" });
+      if (!r.ok) return;
+      var data = await r.json();
+      var incs = data.incidents || [];
+      box.innerHTML = "";
+      if (!incs.length) {
+        box.innerHTML = '<span class="muted-note">Инцидентов нет.</span>';
+        return;
+      }
+      incs.forEach(function (inc) {
+        var row = document.createElement("div");
+        row.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;border:1px solid var(--border);padding:8px 10px;";
+        var txt = document.createElement("span");
+        txt.className = "mono";
+        txt.style.fontSize = "0.78rem";
+        txt.textContent = "[" + (inc.status === "resolved" ? "РЕШЕНО" : "АКТИВЕН") + "] " + inc.service_name + " - " + inc.title;
+        row.appendChild(txt);
+        var btns = document.createElement("div");
+        btns.style.cssText = "display:flex;gap:6px;";
+        if (inc.status !== "resolved") {
+          var rb = document.createElement("button");
+          rb.type = "button";
+          rb.className = "btn btn-sm";
+          rb.textContent = "Решено";
+          rb.addEventListener("click", async function () {
+            await adminFetch("/admin/incidents/" + encodeURIComponent(inc.id) + "/resolve", { method: "POST" });
+            loadIncidents();
+          });
+          btns.appendChild(rb);
+        }
+        var db = document.createElement("button");
+        db.type = "button";
+        db.className = "btn btn-sm btn-danger";
+        db.textContent = "Удалить";
+        db.addEventListener("click", async function () {
+          await adminFetch("/admin/incidents/" + encodeURIComponent(inc.id), { method: "DELETE" });
+          loadIncidents();
+        });
+        btns.appendChild(db);
+        row.appendChild(btns);
+        box.appendChild(row);
+      });
+    } catch (e) {}
+  }
+
+  var incForm = document.getElementById("adm-inc-form");
+  if (incForm) {
+    incForm.addEventListener("submit", async function (e) {
+      e.preventDefault();
+      var r = await adminFetch("/admin/incidents", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          service_name: document.getElementById("adm-inc-service").value.trim(),
+          severity: document.getElementById("adm-inc-sev").value,
+          title: document.getElementById("adm-inc-title").value.trim(),
+          message: document.getElementById("adm-inc-msg").value.trim()
+        })
+      });
+      if (r.ok) {
+        incForm.reset();
+        notify("Инцидент добавлен", false);
+        loadIncidents();
+      } else {
+        notify("Не удалось добавить инцидент", true);
+      }
+    });
+  }
+
   async function loadAll() {
-    await Promise.all([loadUsers(), loadModeration()]);
+    await Promise.all([loadUsers(), loadModeration(), loadIncidents()]);
   }
 
   if (searchEl) searchEl.addEventListener("input", renderTable);

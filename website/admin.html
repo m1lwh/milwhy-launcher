@@ -65,6 +65,25 @@
           <div id="adm-moderation" class="mod-grid"></div>
 
           <div class="adm-section-head">
+            <h2 class="display pane-title">Инциденты (страница статуса)</h2>
+            <a href="status.html" class="btn btn-sm">Открыть статус</a>
+          </div>
+          <div class="split-pane" style="margin-bottom:20px;">
+            <form id="adm-inc-form" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+              <input id="adm-inc-service" type="text" maxlength="60" placeholder="Сервис (API, БД...)" style="min-width:140px;" required>
+              <select id="adm-inc-sev">
+                <option value="warning">Предупреждение</option>
+                <option value="critical">Критический</option>
+                <option value="info">Инфо</option>
+              </select>
+              <input id="adm-inc-title" type="text" maxlength="120" placeholder="Заголовок инцидента" style="flex:1;min-width:180px;" required>
+              <input id="adm-inc-msg" type="text" maxlength="400" placeholder="Описание (необязательно)" style="flex:1;min-width:200px;">
+              <button type="submit" class="btn btn-sm btn-primary">Добавить</button>
+            </form>
+            <div id="adm-incidents" style="display:grid;gap:6px;"></div>
+          </div>
+
+          <div class="adm-section-head">
             <h2 class="display pane-title">Пользователи</h2>
             <button type="button" class="btn btn-sm" id="adm-refresh">Обновить</button>
           </div>
@@ -103,6 +122,6 @@
 
   <script src="js/config.js?v=domain-1"></script>
   <script src="js/main.js?v=012"></script>
-  <script src="js/admin.js?v=plus-admin-2"></script>
+  <script src="js/admin.js?v=plus-admin-3"></script>
 </body>
 </html>
