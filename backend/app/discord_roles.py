@@ -2,6 +2,8 @@
 """Привязка Discord к аккаунту Milwhy и автовыдача роли PLUS через Milwhy Bot."""
 from __future__ import annotations
 
+import base64
+import hashlib
 import hmac
 import logging
 import secrets
@@ -11,7 +13,7 @@ from urllib.parse import urlencode
 
 import httpx
 import jwt
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
@@ -26,6 +28,9 @@ DISCORD_OAUTH_AUTHORIZE = "https://discord.com/oauth2/authorize"
 DISCORD_OAUTH_TOKEN = "https://discord.com/api/oauth2/token"
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 CODE_TTL_SEC = 15 * 60
+OAUTH_COOKIE = "milwhy_discord_oauth"
+OAUTH_COOKIE_PATH = "/discord/link"
+OAUTH_TTL_SEC = 600
 
 
 def _plus_role_id() -> str:
@@ -36,28 +41,59 @@ def _make_link_code() -> str:
     return "".join(secrets.choice(CODE_ALPHABET) for _ in range(8))
 
 
-def _make_oauth_state(user_id: int) -> str:
+def _make_pkce_pair() -> tuple[str, str]:
+    verifier = secrets.token_urlsafe(64)
+    challenge = (
+        base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest())
+        .rstrip(b"=")
+        .decode("ascii")
+    )
+    return verifier, challenge
+
+
+def _make_oauth_state(user_id: int, nonce: str) -> str:
     now = int(time.time())
     return jwt.encode(
-        {"typ": "discord_state", "uid": int(user_id), "iat": now, "exp": now + 600},
+        {
+            "typ": "discord_state",
+            "uid": int(user_id),
+            "nonce": nonce,
+            "iat": now,
+            "exp": now + OAUTH_TTL_SEC,
+        },
         settings.jwt_secret,
         algorithm=settings.jwt_algo,
     )
 
 
-def _decode_oauth_state(token: str) -> int | None:
+def _decode_oauth_state(token: str) -> tuple[int, str] | None:
     try:
         payload = jwt.decode(
             token,
             settings.jwt_secret,
             algorithms=[settings.jwt_algo],
-            options={"require": ["typ", "uid", "exp"]},
+            options={"require": ["typ", "uid", "nonce", "exp"]},
         )
         if payload.get("typ") != "discord_state":
             return None
-        return int(payload["uid"])
+        nonce = payload.get("nonce")
+        if not isinstance(nonce, str) or not nonce:
+            return None
+        return int(payload["uid"]), nonce
     except (jwt.PyJWTError, ValueError, TypeError):
         return None
+
+
+def _discord_oauth_redirect(url: str) -> RedirectResponse:
+    response = RedirectResponse(url=url, status_code=302)
+    response.delete_cookie(
+        key=OAUTH_COOKIE,
+        path=OAUTH_COOKIE_PATH,
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite=settings.cookie_samesite,
+    )
+    return response
 
 
 def sync_discord_plus_role_sync(discord_user_id: str | None, has_plus: bool) -> dict[str, Any]:
@@ -124,19 +160,33 @@ def build_discord_router(
             "linked_at": user.get("discord_linked_at"),
             "plus_role_id": _plus_role_id(),
             "has_plus": bool(has_plus_fn(user)),
-            "oauth_configured": bool(settings.discord_client_id and settings.discord_client_secret),
+            "oauth_configured": bool(settings.discord_client_id),
             "bot_configured": bool(settings.discord_bot_token and settings.discord_guild_id),
             "bot_invite_url": settings.discord_bot_invite_url or "https://discord.gg/JNFGarY2VF",
         }
 
     @router.get("/discord/link/start")
-    def discord_link_start(user: dict[str, Any] = Depends(current_user_dep)) -> dict[str, Any]:
-        if not settings.discord_client_id or not settings.discord_client_secret:
+    def discord_link_start(
+        response: Response,
+        user: dict[str, Any] = Depends(current_user_dep),
+    ) -> dict[str, Any]:
+        if not settings.discord_client_id:
             raise HTTPException(
                 status_code=503,
                 detail="Discord OAuth пока не настроен. Используйте привязку по коду через Milwhy Bot.",
             )
-        state = _make_oauth_state(int(user["id"]))
+        verifier, challenge = _make_pkce_pair()
+        nonce = secrets.token_urlsafe(18)
+        state = _make_oauth_state(int(user["id"]), nonce)
+        response.set_cookie(
+            key=OAUTH_COOKIE,
+            value=f"{nonce}.{verifier}",
+            httponly=True,
+            secure=settings.cookie_secure,
+            samesite=settings.cookie_samesite,
+            max_age=OAUTH_TTL_SEC,
+            path=OAUTH_COOKIE_PATH,
+        )
         params = urlencode(
             {
                 "client_id": settings.discord_client_id,
@@ -145,63 +195,74 @@ def build_discord_router(
                 "scope": "identify",
                 "state": state,
                 "prompt": "consent",
+                "code_challenge": challenge,
+                "code_challenge_method": "S256",
             }
         )
         return {"url": f"{DISCORD_OAUTH_AUTHORIZE}?{params}"}
 
     @router.get("/discord/link/callback")
     async def discord_link_callback(
+        request: Request,
         code: str = Query(default=""),
         state: str = Query(default=""),
         error: str = Query(default=""),
     ) -> RedirectResponse:
         base = settings.public_base_url or "https://milwhy.lol"
         if error or not code or not state:
-            return RedirectResponse(url=f"{base}/plus.html?discord=cancelled", status_code=302)
-        uid = _decode_oauth_state(state)
-        if uid is None:
-            return RedirectResponse(url=f"{base}/plus.html?discord=invalid_state", status_code=302)
-        if not settings.discord_client_id or not settings.discord_client_secret:
-            return RedirectResponse(url=f"{base}/plus.html?discord=not_configured", status_code=302)
+            return _discord_oauth_redirect(f"{base}/plus.html?discord=cancelled")
+        decoded = _decode_oauth_state(state)
+        if decoded is None:
+            return _discord_oauth_redirect(f"{base}/plus.html?discord=invalid_state")
+        uid, nonce = decoded
+        if not settings.discord_client_id:
+            return _discord_oauth_redirect(f"{base}/plus.html?discord=not_configured")
+        cookie_value = request.cookies.get(OAUTH_COOKIE) or ""
+        cookie_nonce, sep, verifier = cookie_value.partition(".")
+        if not sep or not verifier or not hmac.compare_digest(cookie_nonce, nonce):
+            return _discord_oauth_redirect(f"{base}/plus.html?discord=invalid_state")
 
+        form = {
+            "client_id": settings.discord_client_id,
+            "grant_type": "authorization_code",
+            "code": code,
+            "redirect_uri": settings.discord_redirect_uri,
+            "code_verifier": verifier,
+        }
+        if settings.discord_client_secret:
+            form["client_secret"] = settings.discord_client_secret
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:
                 tok_resp = await client.post(
                     DISCORD_OAUTH_TOKEN,
-                    data={
-                        "client_id": settings.discord_client_id,
-                        "client_secret": settings.discord_client_secret,
-                        "grant_type": "authorization_code",
-                        "code": code,
-                        "redirect_uri": settings.discord_redirect_uri,
-                    },
+                    data=form,
                     headers={"Content-Type": "application/x-www-form-urlencoded"},
                 )
                 if tok_resp.status_code != 200:
-                    return RedirectResponse(url=f"{base}/plus.html?discord=token_error", status_code=302)
+                    return _discord_oauth_redirect(f"{base}/plus.html?discord=token_error")
                 access_tok = tok_resp.json().get("access_token")
                 if not access_tok:
-                    return RedirectResponse(url=f"{base}/plus.html?discord=token_error", status_code=302)
+                    return _discord_oauth_redirect(f"{base}/plus.html?discord=token_error")
                 me_resp = await client.get(
                     f"{DISCORD_API_BASE}/users/@me",
                     headers={"Authorization": f"Bearer {access_tok}"},
                 )
                 if me_resp.status_code != 200:
-                    return RedirectResponse(url=f"{base}/plus.html?discord=profile_error", status_code=302)
+                    return _discord_oauth_redirect(f"{base}/plus.html?discord=profile_error")
                 du = me_resp.json()
         except Exception:
-            return RedirectResponse(url=f"{base}/plus.html?discord=network_error", status_code=302)
+            return _discord_oauth_redirect(f"{base}/plus.html?discord=network_error")
 
         duid = str(du.get("id") or "").strip()
         dname = str(du.get("global_name") or du.get("username") or "").strip()[:80]
         if not duid.isdigit():
-            return RedirectResponse(url=f"{base}/plus.html?discord=profile_error", status_code=302)
+            return _discord_oauth_redirect(f"{base}/plus.html?discord=profile_error")
 
         other = db.query_one(
             "SELECT id FROM users WHERE discord_user_id = %s AND id != %s", (duid, uid)
         )
         if other:
-            return RedirectResponse(url=f"{base}/plus.html?discord=already_used", status_code=302)
+            return _discord_oauth_redirect(f"{base}/plus.html?discord=already_used")
 
         now = int(time.time())
         db.execute(
@@ -211,7 +272,7 @@ def build_discord_router(
         user_row = db.query_one("SELECT * FROM users WHERE id = %s", (uid,))
         if user_row and has_plus_fn(user_row):
             sync_discord_plus_role_sync(duid, True)
-        return RedirectResponse(url=f"{base}/plus.html?discord=linked", status_code=302)
+        return _discord_oauth_redirect(f"{base}/plus.html?discord=linked")
 
     @router.post("/discord/link/code")
     def discord_generate_link_code(
