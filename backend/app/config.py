@@ -91,11 +91,17 @@ class Settings:
             15, int(os.getenv("DONATION_ALERTS_CACHE_SEC", "60"))
         )
 
-        self.discord_client_id: str = os.getenv("DISCORD_CLIENT_ID", "").strip()
+        self.discord_client_id: str = (
+            os.getenv("DISCORD_CLIENT_ID", "1586680943840591964").strip()
+            or "1586680943840591964"
+        )
         self.discord_client_secret: str = os.getenv("DISCORD_CLIENT_SECRET", "").strip()
         self.discord_bot_token: str = os.getenv("DISCORD_BOT_TOKEN", "").strip()
         self.discord_bot_secret: str = os.getenv("DISCORD_BOT_SECRET", "").strip()
-        self.discord_guild_id: str = os.getenv("DISCORD_GUILD_ID", "").strip()
+        self.discord_guild_id: str = (
+            os.getenv("DISCORD_GUILD_ID", "1586314023492911237").strip()
+            or "1586314023492911237"
+        )
         self.discord_plus_role_id: str = (
             os.getenv("DISCORD_PLUS_ROLE_ID", "1588845375677268048").strip()
             or "1588845375677268048"

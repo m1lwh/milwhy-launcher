@@ -27,7 +27,7 @@ services:
       - key: GEMINI_MODEL
         value: gemini-3.5-flash-lite
       - key: DISCORD_CLIENT_ID
-        sync: false
+        value: "1586680943840591964"
       - key: DISCORD_CLIENT_SECRET
         sync: false
       - key: DISCORD_BOT_TOKEN
@@ -35,6 +35,6 @@ services:
       - key: DISCORD_BOT_SECRET
         sync: false
       - key: DISCORD_GUILD_ID
-        sync: false
+        value: "1586314023492911237"
       - key: DISCORD_PLUS_ROLE_ID
         value: "1588845375677268048"
