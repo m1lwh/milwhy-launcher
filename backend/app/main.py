@@ -1829,12 +1829,28 @@ def public_profile(
         return base
     data = _public_user(row)
     data.update(base)
+    tid = int(row["id"])
+    f_in = db.query_one("SELECT COUNT(*) AS cnt FROM user_follows WHERE target_id = %s", (tid,))
+    f_out = db.query_one("SELECT COUNT(*) AS cnt FROM user_follows WHERE follower_id = %s", (tid,))
+    b_cnt = db.query_one("SELECT COUNT(*) AS cnt FROM showcase_builds WHERE owner_id = %s", (tid,))
+    is_fol = bool(
+        viewer_id
+        and viewer_id != tid
+        and db.query_one(
+            "SELECT 1 AS ok FROM user_follows WHERE follower_id = %s AND target_id = %s",
+            (viewer_id, tid),
+        )
+    )
     data.update(
         is_private=False,
         profile_status=row.get("profile_status") or "",
         profile_bio=row.get("profile_bio") or "",
         avatar_url=_avatar_url(row),
         cover_url=_cover_url(row),
+        followers_count=int((f_in or {}).get("cnt") or 0),
+        following_count=int((f_out or {}).get("cnt") or 0),
+        is_following=is_fol,
+        published_builds_count=int((b_cnt or {}).get("cnt") or 0),
     )
     return data
 
@@ -2564,6 +2580,21 @@ def yggdrasil_texture(uuid: str, kind: str, digest: str) -> RawResponse:
 async def unhandled_exception(_req: Request, _exc: Exception):
     return JSONResponse(status_code=500, content={"detail": "Внутренняя ошибка сервера"})
 
+
+from .showcase import build_showcase_router
+
+app.include_router(
+    build_showcase_router(
+        current_user_dep=current_user,
+        optional_user_dep=optional_user,
+        find_user_fn=_find_user,
+        is_owner_fn=_is_owner_user,
+        has_plus_fn=_has_active_plus,
+        effective_tier_fn=_effective_plus_tier,
+        avatar_url_fn=_avatar_url,
+        skin_url_fn=lambda r: storage.public_url(r.get("skin_key"), int(r.get("skin_version") or 0)),
+    )
+)
 
 app.mount(
     "/",

@@ -202,6 +202,69 @@ class Database:
             )
             """,
             f"""
+            CREATE TABLE IF NOT EXISTS showcase_builds (
+                id {id_col},
+                code TEXT NOT NULL UNIQUE,
+                owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                owner_name TEXT NOT NULL,
+                name TEXT NOT NULL,
+                summary TEXT NOT NULL DEFAULT '',
+                description TEXT NOT NULL DEFAULT '',
+                mc_version TEXT NOT NULL DEFAULT '',
+                loader TEXT NOT NULL DEFAULT '',
+                loader_version TEXT NOT NULL DEFAULT '',
+                payload_json TEXT NOT NULL,
+                mod_count INTEGER NOT NULL DEFAULT 0,
+                avatar_data BYTEA,
+                avatar_mime TEXT NOT NULL DEFAULT '',
+                avatar_version INTEGER NOT NULL DEFAULT 0,
+                banner_data BYTEA,
+                banner_mime TEXT NOT NULL DEFAULT '',
+                banner_version INTEGER NOT NULL DEFAULT 0,
+                likes_count INTEGER NOT NULL DEFAULT 0,
+                installs_count INTEGER NOT NULL DEFAULT 0,
+                comments_count INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            )
+            """.replace("BYTEA", "BYTEA" if self.is_postgres else "BLOB"),
+            f"""
+            CREATE TABLE IF NOT EXISTS showcase_build_images (
+                id {id_col},
+                build_id INTEGER NOT NULL REFERENCES showcase_builds(id) ON DELETE CASCADE,
+                image_data BYTEA NOT NULL,
+                mime TEXT NOT NULL DEFAULT 'image/jpeg',
+                position INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL
+            )
+            """.replace("BYTEA", "BYTEA" if self.is_postgres else "BLOB"),
+            """
+            CREATE TABLE IF NOT EXISTS showcase_build_likes (
+                build_id INTEGER NOT NULL REFERENCES showcase_builds(id) ON DELETE CASCADE,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                created_at INTEGER NOT NULL,
+                PRIMARY KEY (build_id, user_id)
+            )
+            """,
+            f"""
+            CREATE TABLE IF NOT EXISTS showcase_build_comments (
+                id {id_col},
+                build_id INTEGER NOT NULL REFERENCES showcase_builds(id) ON DELETE CASCADE,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                body TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'visible',
+                created_at INTEGER NOT NULL
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS user_follows (
+                follower_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                target_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                created_at INTEGER NOT NULL,
+                PRIMARY KEY (follower_id, target_id)
+            )
+            """,
+            f"""
             CREATE TABLE IF NOT EXISTS build_shares (
                 id {id_col},
                 sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -244,6 +307,11 @@ class Database:
             ")",
             "CREATE INDEX IF NOT EXISTS idx_shared_builds_code ON shared_builds(code)",
             "CREATE INDEX IF NOT EXISTS idx_shared_builds_owner ON shared_builds(owner_id)",
+            "CREATE INDEX IF NOT EXISTS idx_showcase_owner ON showcase_builds(owner_id)",
+            "CREATE INDEX IF NOT EXISTS idx_showcase_created ON showcase_builds(created_at)",
+            "CREATE INDEX IF NOT EXISTS idx_showcase_images_build ON showcase_build_images(build_id)",
+            "CREATE INDEX IF NOT EXISTS idx_showcase_comments_build ON showcase_build_comments(build_id)",
+            "CREATE INDEX IF NOT EXISTS idx_follows_target ON user_follows(target_id)",
             "CREATE INDEX IF NOT EXISTS idx_server_invites_target ON server_invites(target_id)",
             "CREATE INDEX IF NOT EXISTS idx_build_shares_target ON build_shares(target_id)",
             "CREATE INDEX IF NOT EXISTS idx_build_shares_sender ON build_shares(sender_id)",

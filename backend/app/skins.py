@@ -200,3 +200,66 @@ def validate_and_sanitize_profile_image(data: bytes, kind: str = "avatar") -> tu
         raise
     except Exception as exc:
         raise ValueError("Не удалось обработать изображение") from exc
+
+
+def validate_and_sanitize_showcase_image(data: bytes, kind: str = "avatar") -> tuple[bytes, str]:
+    """Validate and re-encode a build showcase avatar, banner, or gallery screenshot."""
+    if not data:
+        raise ValueError("Пустой файл")
+    if len(data) > MAX_PROFILE_IMAGE_BYTES:
+        raise ValueError("Файл превышает лимит 4 MB")
+    try:
+        with Image.open(io.BytesIO(data)) as probe:
+            if probe.format not in ("PNG", "JPEG", "WEBP"):
+                raise ValueError("Поддерживаются только PNG, JPEG и WEBP")
+            probe.verify()
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError("Повреждённый файл изображения") from exc
+
+    try:
+        from PIL import ImageOps
+
+        with Image.open(io.BytesIO(data)) as img:
+            img.load()
+            img = ImageOps.exif_transpose(img)
+            if kind == "banner":
+                target_w, target_h = 1200, 360
+                rgb = img.convert("RGB")
+                w, h = rgb.size
+                target_ratio = target_w / target_h
+                ratio = w / max(h, 1)
+                if ratio > target_ratio:
+                    new_w = int(h * target_ratio)
+                    left = (w - new_w) // 2
+                    rgb = rgb.crop((left, 0, left + new_w, h))
+                else:
+                    new_h = int(w / target_ratio)
+                    top = (h - new_h) // 2
+                    rgb = rgb.crop((0, top, w, top + new_h))
+                rgb = rgb.resize((target_w, target_h), Image.Resampling.LANCZOS)
+                out = io.BytesIO()
+                rgb.save(out, format="JPEG", quality=86, optimize=True, progressive=True)
+                return out.getvalue(), "image/jpeg"
+            if kind == "gallery":
+                rgb = img.convert("RGB")
+                rgb.thumbnail((1280, 720), Image.Resampling.LANCZOS)
+                out = io.BytesIO()
+                rgb.save(out, format="JPEG", quality=84, optimize=True, progressive=True)
+                return out.getvalue(), "image/jpeg"
+            rgba = img.convert("RGBA")
+            w, h = rgba.size
+            side = min(w, h)
+            left = (w - side) // 2
+            top = (h - side) // 2
+            rgba = rgba.crop((left, top, left + side, top + side)).resize(
+                (256, 256), Image.Resampling.LANCZOS
+            )
+            out = io.BytesIO()
+            rgba.save(out, format="PNG", optimize=True)
+            return out.getvalue(), "image/png"
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError("Не удалось обработать изображение") from exc
