@@ -2622,6 +2622,31 @@ app.include_router(
     )
 )
 
+from .social import build_social_router
+from .themes import build_themes_router
+
+app.include_router(
+    build_social_router(
+        current_user_dep=current_user,
+        find_user_fn=_find_user,
+        is_owner_fn=_is_owner_user,
+        has_plus_fn=_has_active_plus,
+        relationship_fn=_relationship,
+        avatar_url_fn=_avatar_url,
+        skin_url_fn=lambda r: storage.public_url(r.get("skin_key"), int(r.get("skin_version") or 0)),
+        presence_state_fn=presence_hub.get_state,
+    )
+)
+app.include_router(
+    build_themes_router(
+        current_user_dep=current_user,
+        optional_user_dep=optional_user,
+        is_owner_fn=_is_owner_user,
+        has_plus_fn=_has_active_plus,
+        effective_tier_fn=_effective_plus_tier,
+    )
+)
+
 app.mount(
     "/",
     StaticFiles(directory=Path(__file__).resolve().parents[2] / "website", html=True),

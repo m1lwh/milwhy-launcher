@@ -280,6 +280,94 @@ class Database:
             )
             """,
             f"""
+            CREATE TABLE IF NOT EXISTS direct_messages (
+                id {id_col},
+                sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                recipient_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                body TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                read_at INTEGER
+            )
+            """,
+            f"""
+            CREATE TABLE IF NOT EXISTS game_lobbies (
+                id {id_col},
+                owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                name TEXT NOT NULL,
+                mc_version TEXT NOT NULL DEFAULT '',
+                loader TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'gathering',
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS game_lobby_members (
+                lobby_id INTEGER NOT NULL REFERENCES game_lobbies(id) ON DELETE CASCADE,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                role TEXT NOT NULL DEFAULT 'member',
+                ready INTEGER NOT NULL DEFAULT 0,
+                joined_at INTEGER NOT NULL,
+                PRIMARY KEY (lobby_id, user_id)
+            )
+            """,
+            f"""
+            CREATE TABLE IF NOT EXISTS game_lobby_servers (
+                id {id_col},
+                lobby_id INTEGER NOT NULL REFERENCES game_lobbies(id) ON DELETE CASCADE,
+                proposed_by INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                name TEXT NOT NULL,
+                host TEXT NOT NULL,
+                port INTEGER NOT NULL DEFAULT 25565,
+                created_at INTEGER NOT NULL
+            )
+            """,
+            """
+            CREATE TABLE IF NOT EXISTS game_lobby_votes (
+                lobby_id INTEGER NOT NULL REFERENCES game_lobbies(id) ON DELETE CASCADE,
+                server_id INTEGER NOT NULL REFERENCES game_lobby_servers(id) ON DELETE CASCADE,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                created_at INTEGER NOT NULL,
+                PRIMARY KEY (lobby_id, user_id)
+            )
+            """,
+            f"""
+            CREATE TABLE IF NOT EXISTS community_themes (
+                id {id_col},
+                owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                owner_name TEXT NOT NULL,
+                name TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                theme_json TEXT NOT NULL,
+                dominant_hex TEXT NOT NULL DEFAULT '#12ec84',
+                avatar_png BYTEA,
+                avg_rating REAL NOT NULL DEFAULT 0,
+                ratings_count INTEGER NOT NULL DEFAULT 0,
+                installs_count INTEGER NOT NULL DEFAULT 0,
+                comments_count INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL
+            )
+            """.replace("BYTEA", "BYTEA" if self.is_postgres else "BLOB"),
+            """
+            CREATE TABLE IF NOT EXISTS community_theme_ratings (
+                theme_id INTEGER NOT NULL REFERENCES community_themes(id) ON DELETE CASCADE,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                rating INTEGER NOT NULL,
+                created_at INTEGER NOT NULL,
+                PRIMARY KEY (theme_id, user_id)
+            )
+            """,
+            f"""
+            CREATE TABLE IF NOT EXISTS community_theme_comments (
+                id {id_col},
+                theme_id INTEGER NOT NULL REFERENCES community_themes(id) ON DELETE CASCADE,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                body TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'visible',
+                created_at INTEGER NOT NULL
+            )
+            """,
+            f"""
             CREATE TABLE IF NOT EXISTS build_shares (
                 id {id_col},
                 sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -329,6 +417,11 @@ class Database:
             "CREATE INDEX IF NOT EXISTS idx_follows_target ON user_follows(target_id)",
             "CREATE INDEX IF NOT EXISTS idx_coop_owner ON coop_rooms(owner_id)",
             "CREATE INDEX IF NOT EXISTS idx_coop_expires ON coop_rooms(expires_at)",
+            "CREATE INDEX IF NOT EXISTS idx_dm_pair ON direct_messages(sender_id, recipient_id)",
+            "CREATE INDEX IF NOT EXISTS idx_dm_recipient_unread ON direct_messages(recipient_id, read_at)",
+            "CREATE INDEX IF NOT EXISTS idx_lobby_members_user ON game_lobby_members(user_id)",
+            "CREATE INDEX IF NOT EXISTS idx_themes_rating ON community_themes(avg_rating, installs_count)",
+            "CREATE INDEX IF NOT EXISTS idx_theme_comments ON community_theme_comments(theme_id)",
             "CREATE INDEX IF NOT EXISTS idx_server_invites_target ON server_invites(target_id)",
             "CREATE INDEX IF NOT EXISTS idx_build_shares_target ON build_shares(target_id)",
             "CREATE INDEX IF NOT EXISTS idx_build_shares_sender ON build_shares(sender_id)",
