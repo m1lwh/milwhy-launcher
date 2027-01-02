@@ -2608,6 +2608,20 @@ app.include_router(
     )
 )
 
+from .activity import build_activity_router
+
+app.include_router(
+    build_activity_router(
+        current_user_dep=current_user,
+        is_owner_fn=_is_owner_user,
+        has_plus_fn=_has_active_plus,
+        avatar_url_fn=_avatar_url,
+        skin_url_fn=lambda r: storage.public_url(r.get("skin_key"), int(r.get("skin_version") or 0)),
+        build_achievements_fn=_build_achievements,
+        presence_state_fn=presence_hub.get_state,
+    )
+)
+
 app.mount(
     "/",
     StaticFiles(directory=Path(__file__).resolve().parents[2] / "website", html=True),
