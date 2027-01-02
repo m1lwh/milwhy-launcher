@@ -2596,6 +2596,18 @@ app.include_router(
     )
 )
 
+from .coop import build_coop_router
+
+app.include_router(
+    build_coop_router(
+        current_user_dep=current_user,
+        is_owner_fn=_is_owner_user,
+        has_plus_fn=_has_active_plus,
+        effective_tier_fn=_effective_plus_tier,
+        relationship_fn=_relationship,
+    )
+)
+
 app.mount(
     "/",
     StaticFiles(directory=Path(__file__).resolve().parents[2] / "website", html=True),

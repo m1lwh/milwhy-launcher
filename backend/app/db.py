@@ -265,6 +265,21 @@ class Database:
             )
             """,
             f"""
+            CREATE TABLE IF NOT EXISTS coop_rooms (
+                id {id_col},
+                code TEXT NOT NULL UNIQUE,
+                owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                owner_name TEXT NOT NULL,
+                build_name TEXT NOT NULL DEFAULT '',
+                mc_version TEXT NOT NULL DEFAULT '',
+                loader TEXT NOT NULL DEFAULT '',
+                address TEXT NOT NULL DEFAULT '',
+                friends_only INTEGER NOT NULL DEFAULT 1,
+                created_at INTEGER NOT NULL,
+                expires_at INTEGER NOT NULL
+            )
+            """,
+            f"""
             CREATE TABLE IF NOT EXISTS build_shares (
                 id {id_col},
                 sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -312,6 +327,8 @@ class Database:
             "CREATE INDEX IF NOT EXISTS idx_showcase_images_build ON showcase_build_images(build_id)",
             "CREATE INDEX IF NOT EXISTS idx_showcase_comments_build ON showcase_build_comments(build_id)",
             "CREATE INDEX IF NOT EXISTS idx_follows_target ON user_follows(target_id)",
+            "CREATE INDEX IF NOT EXISTS idx_coop_owner ON coop_rooms(owner_id)",
+            "CREATE INDEX IF NOT EXISTS idx_coop_expires ON coop_rooms(expires_at)",
             "CREATE INDEX IF NOT EXISTS idx_server_invites_target ON server_invites(target_id)",
             "CREATE INDEX IF NOT EXISTS idx_build_shares_target ON build_shares(target_id)",
             "CREATE INDEX IF NOT EXISTS idx_build_shares_sender ON build_shares(sender_id)",
