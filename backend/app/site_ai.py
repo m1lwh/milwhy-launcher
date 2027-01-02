@@ -248,7 +248,7 @@ async def ask_monitor_ai(
 ) -> tuple[str | None, list[dict[str, str]], str | None]:
     key = settings.gemini_monitor_api_key or settings.gemini_api_key
     if not key:
-        return None, [], "ИИ-анализ временно недоступен: ключ Gemini не настроен на сервере."
+        return None, [], "Анализ Milwhy AI временно недоступен на сервере."
 
     fps_desc = (
         f"средний {avg_fps:.0f}, минимум {min_fps:.0f}"

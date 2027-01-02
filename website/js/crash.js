@@ -35,7 +35,7 @@
     sevEl.style.background = sev[1];
     sevEl.style.color = sev[2];
 
-    srcEl.textContent = data.source === "gemini" ? "Milwhy AI (Gemini)" : "Базовый анализатор";
+    srcEl.textContent = (data.source === "milwhy_ai" || data.source === "gemini") ? "Milwhy AI" : "Базовый анализатор";
     summaryEl.textContent = data.summary || "Разбор краш-лога";
     causeEl.textContent = data.cause || "";
 

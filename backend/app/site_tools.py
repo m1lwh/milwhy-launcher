@@ -189,7 +189,7 @@ async def _analyze_crash_with_gemini(excerpt: str) -> dict[str, Any] | None:
                     "steps": steps,
                     "severity": sev,
                     "detected": detected,
-                    "source": "gemini",
+                    "source": "milwhy_ai",
                 }
     except Exception as exc:
         logger.warning("Gemini crash analyze failed: %s", exc)
@@ -329,10 +329,10 @@ def build_site_tools_router(
             },
             {
                 "key": "ai",
-                "name": "Milwhy AI (Gemini)",
+                "name": "Milwhy AI",
                 "status": "operational" if settings.gemini_api_key else "degraded",
                 "latency_ms": None,
-                "note": "Чат, мониторинг и разбор крашей" if settings.gemini_api_key else "Ключ не задан",
+                "note": "Чат, мониторинг и разбор крашей" if settings.gemini_api_key else "Временно недоступен",
             },
             {
                 "key": "discord",
