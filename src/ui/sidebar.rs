@@ -62,13 +62,18 @@ pub fn show(app: &mut MilwhyApp, ctx: &egui::Context, p: &Palette, s: &Strings) 
                 (Page::Builds, Icon::Mods, s.nav_builds),
                 (Page::Versions, Icon::Download, s.nav_versions),
                 (Page::Friends, Icon::Milwhy, s.nav_friends),
+                (Page::Feed, Icon::Globe, "Лента"),
                 (Page::Accounts, Icon::Accounts, s.nav_accounts),
                 (Page::Console, Icon::Console, s.nav_console),
                 (Page::Settings, Icon::Settings, s.nav_settings),
             ];
+            if app.has_ai_chat_access() {
+                items.push((Page::AiChat, Icon::Sparkles, "Чат с ИИ"));
+            }
             if app.is_dev_owner() {
                 items.push((Page::Dev, Icon::Terminal, s.nav_dev));
             }
+            items.retain(|(page, _, _)| !app.is_page_hidden(*page));
 
             for (page, icon, label) in items {
                 let active = app.page == page || (page == Page::Builds && app.page == Page::Mods);
@@ -126,6 +131,13 @@ pub fn show(app: &mut MilwhyApp, ctx: &egui::Context, p: &Palette, s: &Strings) 
                     if app.cfg.compact_sidebar {
                         let ir = Rect::from_center_size(draw_rect.center(), Vec2::splat(17.5));
                         icons::draw(ui.painter(), ir, icon, icon_col, 1.7);
+                        if page == Page::Feed && app.dm_unread_total > 0 {
+                            ui.painter().circle_filled(
+                                Pos2::new(draw_rect.right() - 8.0, draw_rect.top() + 9.0),
+                                4.5,
+                                p.accent,
+                            );
+                        }
                     } else {
                         let ir = Rect::from_center_size(
                             Pos2::new(draw_rect.left() + 21.0, draw_rect.center().y),
@@ -187,6 +199,16 @@ pub fn show(app: &mut MilwhyApp, ctx: &egui::Context, p: &Palette, s: &Strings) 
                                     );
                                 }
                             }
+                        } else if page == Page::Feed && app.dm_unread_total > 0 {
+                            let badge_c = Pos2::new(draw_rect.right() - 16.0, draw_rect.center().y);
+                            ui.painter().circle_filled(badge_c, 8.5, p.accent);
+                            ui.painter().text(
+                                badge_c,
+                                egui::Align2::CENTER_CENTER,
+                                format!("{}", app.dm_unread_total.min(99)),
+                                bold_font(9.5),
+                                p.accent_text,
+                            );
                         } else if page == Page::Console && app.running_child.is_some() {
                             ui.painter().circle_filled(
                                 Pos2::new(draw_rect.right() - 14.0, draw_rect.center().y),

@@ -119,6 +119,25 @@ pub fn fetch_version(version_id: &str) -> Result<ModrinthVersion, String> {
         .map_err(|e| format!("Modrinth version JSON: {}", e))
 }
 
+pub fn lookup_versions_by_sha1(
+    hashes: &[String],
+) -> Result<std::collections::HashMap<String, ModrinthVersion>, String> {
+    if hashes.is_empty() {
+        return Ok(std::collections::HashMap::new());
+    }
+    let url = format!("{}/version_files", MODRINTH_API);
+    let body = serde_json::json!({
+        "hashes": hashes,
+        "algorithm": "sha1",
+    });
+    let resp = ureq::post(&url)
+        .set("User-Agent", USER_AGENT)
+        .send_json(body)
+        .map_err(|e| format!("Modrinth hash API: {}", e))?;
+    resp.into_json()
+        .map_err(|e| format!("Modrinth hash JSON: {}", e))
+}
+
 fn fetch_versions(
     project_id: &str,
     project_type: &str,
@@ -361,6 +380,23 @@ fn install_dependency(
     }
 }
 
+fn is_trusted_download_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    let Some(rest) = trimmed.strip_prefix("https://") else {
+        return false;
+    };
+    let host = rest
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    host == "cdn.modrinth.com"
+        || host == "edge.forgecdn.net"
+        || host == "mediafilez.forgecdn.net"
+        || host.ends_with(".forgecdn.net")
+        || host.ends_with(".modrinth.com")
+}
+
 pub fn download_to_instance(
     url: &str,
     filename: &str,
@@ -369,6 +405,9 @@ pub fn download_to_instance(
 ) -> Result<String, String> {
     if filename.is_empty() || filename.starts_with('.') || filename.contains(['/', '\\', ':']) {
         return Err(format!("Недопустимое имя файла: {}", filename));
+    }
+    if !is_trusted_download_url(url) {
+        return Err("Недоверенный источник загрузки мода".to_string());
     }
     let subdir = subdir_for_project_type(project_type);
     let target_dir = instance_dir.join(subdir);

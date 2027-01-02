@@ -45,7 +45,7 @@ Section: games
 Priority: optional
 Architecture: amd64
 Installed-Size: ${INSTALLED_SIZE}
-Depends: libc6, libgl1, libx11-6, libxcb1, libxcursor1, libxrandr2, libxi6, libxkbcommon0, libfontconfig1, libgtk-3-0 | libgtk-3-0t64
+Depends: libc6, libgl1, libx11-6, libxcb1, libxcursor1, libxrandr2, libxi6, libxkbcommon0, libfontconfig1, libdbus-1-3, libgtk-3-0 | libgtk-3-0t64
 Maintainer: Milwhy <m1lwh@users.noreply.github.com>
 Description: Lightweight native Rust Minecraft launcher
  Fast, low-RAM Minecraft launcher with builds, Modrinth integration,

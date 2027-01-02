@@ -7,6 +7,7 @@ use crate::core::mods::{
 };
 use crate::models::version::ModLoader;
 use serde::{Deserialize, Serialize};
+use sha1::{Digest, Sha1};
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{Cursor, Read};
@@ -87,6 +88,35 @@ pub struct ApplyUpdatesResult {
     pub updated: usize,
     pub failed: usize,
     pub messages: Vec<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct MigratedModItem {
+    pub title: String,
+    pub source: String,
+    pub old_version: String,
+    pub new_version: String,
+    pub new_filename: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct MissingModItem {
+    pub title: String,
+    pub source: String,
+    pub filename: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct BuildVersionMigrateReport {
+    pub build_id: String,
+    pub from_mc: String,
+    pub to_mc: String,
+    pub loader: String,
+    pub updated: Vec<MigratedModItem>,
+    pub missing: Vec<MissingModItem>,
+    pub untracked: Vec<String>,
+    pub snapshot_created: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -1225,6 +1255,469 @@ pub fn apply_mod_updates(
         }
     }
     result
+}
+
+fn sha1_file_hex(path: &Path) -> Option<String> {
+    let mut file = File::open(path).ok()?;
+    let mut hasher = Sha1::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = file.read(&mut buf).ok()?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Some(hex::encode(hasher.finalize()))
+}
+
+fn norm_ident(s: &str) -> String {
+    s.chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .flat_map(|c| c.to_lowercase())
+        .collect()
+}
+
+fn resolve_untracked_mods(
+    instance_dir: &Path,
+    loader_slug: &str,
+    tracked_mod_files: &mut HashSet<String>,
+    progress: &dyn Fn(usize, usize, String),
+) -> (Vec<InstalledProjectEntry>, Vec<String>) {
+    let mods_dir = instance_dir.join("mods");
+    let Ok(rd) = fs::read_dir(&mods_dir) else {
+        return (Vec::new(), Vec::new());
+    };
+    let mut candidates: Vec<(String, PathBuf, String)> = Vec::new();
+    for item in rd.flatten() {
+        let path = item.path();
+        if !path.is_file() {
+            continue;
+        }
+        let name = item.file_name().to_string_lossy().to_string();
+        let lower = name.to_lowercase();
+        if !(lower.ends_with(".jar") || lower.ends_with(".jar.disabled")) {
+            continue;
+        }
+        if tracked_mod_files.contains(&lower) {
+            continue;
+        }
+        if let Some(hash) = sha1_file_hex(&path) {
+            candidates.push((name, path, hash));
+        }
+    }
+    if candidates.is_empty() {
+        return (Vec::new(), Vec::new());
+    }
+
+    progress(0, candidates.len(), "Определение добавленных вручную модов...".to_string());
+
+    let mut resolved: Vec<InstalledProjectEntry> = Vec::new();
+    let mut unresolved: Vec<(String, PathBuf)> = Vec::new();
+    let mut hash_map: HashMap<String, modrinth::ModrinthVersion> = HashMap::new();
+
+    for chunk in candidates.chunks(100) {
+        let hashes: Vec<String> = chunk.iter().map(|(_, _, h)| h.clone()).collect();
+        if let Ok(found) = modrinth::lookup_versions_by_sha1(&hashes) {
+            for (k, v) in found {
+                hash_map.insert(k.to_lowercase(), v);
+            }
+        }
+    }
+
+    for (fname, path, hash) in candidates {
+        let clean_name = fname.strip_suffix(".disabled").unwrap_or(&fname).to_string();
+        if let Some(ver) = hash_map.remove(&hash.to_lowercase()) {
+            let pid = ver.project_id.clone();
+            let (title, slug) = match modrinth::fetch_project(&pid) {
+                Ok(p) => (p.title, p.slug),
+                Err(_) => (
+                    strip_jar_suffix(&clean_name).to_string(),
+                    String::new(),
+                ),
+            };
+            tracked_mod_files.insert(clean_name.to_lowercase());
+            tracked_mod_files.insert(format!("{}.disabled", clean_name.to_lowercase()));
+            resolved.push(InstalledProjectEntry {
+                project_id: pid,
+                filename: clean_name,
+                slug,
+                title,
+                project_type: "mod".to_string(),
+                source: "modrinth".to_string(),
+                version_id: Some(ver.id),
+                version_number: Some(ver.version_number),
+            });
+        } else {
+            unresolved.push((fname, path));
+        }
+    }
+
+    let mut still_untracked: Vec<String> = Vec::new();
+    let u_total = unresolved.len();
+    for (idx, (fname, path)) in unresolved.into_iter().enumerate() {
+        let clean_name = fname.strip_suffix(".disabled").unwrap_or(&fname).to_string();
+        let meta = read_mod_metadata(&path);
+        let query = meta
+            .as_ref()
+            .and_then(|m| {
+                let id = m.mod_id.trim();
+                let nm = m.name.trim();
+                if !id.is_empty() && id.len() >= 3 {
+                    Some(id.to_string())
+                } else if !nm.is_empty() {
+                    Some(nm.to_string())
+                } else {
+                    None
+                }
+            });
+        let Some(query_str) = query else {
+            still_untracked.push(fname);
+            continue;
+        };
+        progress(idx + 1, u_total, format!("Поиск мода: {}", query_str));
+        let target_id = meta
+            .as_ref()
+            .map(|m| norm_ident(&m.mod_id))
+            .unwrap_or_default();
+        let target_name = meta
+            .as_ref()
+            .map(|m| norm_ident(&m.name))
+            .unwrap_or_default();
+        let mut matched: Option<InstalledProjectEntry> = None;
+
+        if let Ok(results) = modrinth::search_projects(&query_str, "mod", Some(loader_slug), None, 6) {
+            for p in results.hits {
+                let s = norm_ident(&p.slug);
+                let t = norm_ident(&p.title);
+                if (!target_id.is_empty() && (s == target_id || t == target_id))
+                    || (!target_name.is_empty() && (t == target_name || s == target_name))
+                {
+                    matched = Some(InstalledProjectEntry {
+                        project_id: p.project_id,
+                        filename: clean_name.clone(),
+                        slug: p.slug,
+                        title: p.title,
+                        project_type: "mod".to_string(),
+                        source: "modrinth".to_string(),
+                        version_id: None,
+                        version_number: meta.as_ref().map(|m| m.version.clone()),
+                    });
+                    break;
+                }
+            }
+        }
+
+        if matched.is_none() {
+            if let Ok(results) =
+                curseforge::search_projects(&query_str, "mod", Some(loader_slug), None, 6)
+            {
+                for p in results {
+                    let s = norm_ident(&p.slug);
+                    let t = norm_ident(&p.title);
+                    if (!target_id.is_empty() && (s == target_id || t == target_id))
+                        || (!target_name.is_empty() && (t == target_name || s == target_name))
+                    {
+                        matched = Some(InstalledProjectEntry {
+                            project_id: p.project_id,
+                            filename: clean_name.clone(),
+                            slug: p.slug,
+                            title: p.title,
+                            project_type: "mod".to_string(),
+                            source: "curseforge".to_string(),
+                            version_id: None,
+                            version_number: meta.as_ref().map(|m| m.version.clone()),
+                        });
+                        break;
+                    }
+                }
+            }
+        }
+
+        if let Some(entry) = matched {
+            tracked_mod_files.insert(clean_name.to_lowercase());
+            tracked_mod_files.insert(format!("{}.disabled", clean_name.to_lowercase()));
+            resolved.push(entry);
+        } else {
+            still_untracked.push(fname);
+        }
+    }
+
+    still_untracked.sort();
+    (resolved, still_untracked)
+}
+
+pub fn prepare_verified_share_payload(
+    instance_dir: &Path,
+    name: &str,
+    mc_version: &str,
+    loader: ModLoader,
+    loader_version: &str,
+    progress: &dyn Fn(usize, usize, String),
+) -> Result<crate::core::builds::SharePayload, Vec<String>> {
+    use crate::core::builds::{loader_id, SharePayload, SharedProject};
+    let installed = load_installed_projects(instance_dir);
+    let mut tracked_mod_files: HashSet<String> = HashSet::new();
+    let mut verified_projects: Vec<SharedProject> = Vec::new();
+    let mut bad_mods: Vec<String> = Vec::new();
+
+    for entry in installed.values() {
+        let is_mod = entry.project_type.is_empty() || entry.project_type == "mod";
+        let sub = match entry.project_type.as_str() {
+            "resourcepack" => "resourcepacks",
+            "shader" => "shaderpacks",
+            _ => "mods",
+        };
+        let dir = instance_dir.join(sub);
+        let exists = dir.join(&entry.filename).is_file()
+            || dir.join(format!("{}.disabled", entry.filename)).is_file();
+        if !exists {
+            continue;
+        }
+        let src = entry.source.trim().to_lowercase();
+        let pid = entry.project_id.trim();
+        let clean_name = entry
+            .filename
+            .strip_suffix(".disabled")
+            .unwrap_or(&entry.filename)
+            .to_lowercase();
+        if is_mod {
+            tracked_mod_files.insert(clean_name.clone());
+            tracked_mod_files.insert(format!("{}.disabled", clean_name));
+        }
+        if (src == "modrinth" || src == "curseforge") && !pid.is_empty() {
+            verified_projects.push(SharedProject {
+                source: src,
+                project_id: pid.to_string(),
+                project_type: if entry.project_type.is_empty() {
+                    "mod".to_string()
+                } else {
+                    entry.project_type.clone()
+                },
+                filename: entry.filename.clone(),
+                title: entry.title.clone(),
+                slug: entry.slug.clone(),
+            });
+        } else if is_mod {
+            bad_mods.push(entry.filename.clone());
+        }
+    }
+
+    let l_slug = loader_id(loader);
+    let (resolved, still_untracked) =
+        resolve_untracked_mods(instance_dir, l_slug, &mut tracked_mod_files, progress);
+    for entry in resolved {
+        verified_projects.push(SharedProject {
+            source: entry.source,
+            project_id: entry.project_id,
+            project_type: "mod".to_string(),
+            filename: entry.filename,
+            title: entry.title,
+            slug: entry.slug,
+        });
+    }
+    bad_mods.extend(still_untracked);
+    if !bad_mods.is_empty() {
+        bad_mods.sort();
+        bad_mods.dedup();
+        return Err(bad_mods);
+    }
+
+    verified_projects.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
+    Ok(SharePayload {
+        format: "milwhy-share-v1".to_string(),
+        name: name.to_string(),
+        mc_version: mc_version.to_string(),
+        loader: l_slug.to_string(),
+        loader_version: loader_version.to_string(),
+        projects: verified_projects,
+        config_files: Vec::new(),
+    })
+}
+
+pub fn migrate_mods_to_version(
+    instance_dir: &Path,
+    build_id: &str,
+    from_mc: &str,
+    to_mc: &str,
+    loader: ModLoader,
+    snapshot_created: bool,
+    progress: &dyn Fn(usize, usize, String),
+) -> BuildVersionMigrateReport {
+    let mut manifest = load_installed_projects(instance_dir);
+    let mut entries: Vec<InstalledProjectEntry> = manifest.values().cloned().collect();
+    let loader_slug = loader_id(loader);
+    let mut report = BuildVersionMigrateReport {
+        build_id: build_id.to_string(),
+        from_mc: from_mc.to_string(),
+        to_mc: to_mc.to_string(),
+        loader: loader_slug.to_string(),
+        updated: Vec::new(),
+        missing: Vec::new(),
+        untracked: Vec::new(),
+        snapshot_created,
+    };
+
+    let mut tracked_mod_files: HashSet<String> = HashSet::new();
+    for entry in &entries {
+        if entry.project_type.trim().is_empty() || entry.project_type == "mod" {
+            tracked_mod_files.insert(entry.filename.to_lowercase());
+            tracked_mod_files.insert(format!("{}.disabled", entry.filename.to_lowercase()));
+        }
+    }
+
+    let (auto_found, still_untracked) =
+        resolve_untracked_mods(instance_dir, loader_slug, &mut tracked_mod_files, progress);
+    for entry in auto_found {
+        manifest.insert(entry.project_id.clone(), entry.clone());
+        entries.push(entry);
+    }
+    if !manifest.is_empty() {
+        let _ = save_installed_projects(instance_dir, &manifest);
+    }
+    report.untracked = still_untracked;
+
+    let total = entries.len();
+    for (idx, entry) in entries.into_iter().enumerate() {
+        progress(idx + 1, total, entry.title.clone());
+        let ptype = if entry.project_type.trim().is_empty() {
+            "mod"
+        } else {
+            entry.project_type.as_str()
+        };
+        let sub = subdir_for_project_type(ptype);
+        let dir = instance_dir.join(sub);
+        let active_path = dir.join(&entry.filename);
+        let disabled_path = dir.join(format!("{}.disabled", entry.filename));
+        let was_disabled = !active_path.is_file() && disabled_path.is_file();
+        if !active_path.is_file() && !disabled_path.is_file() {
+            continue;
+        }
+        let title = if entry.title.trim().is_empty() {
+            entry.filename.clone()
+        } else {
+            entry.title.clone()
+        };
+        let source_label = match entry.source.as_str() {
+            "modrinth" => "Modrinth",
+            "curseforge" => "CurseForge",
+            other => other,
+        }
+        .to_string();
+
+        if entry.project_id.trim().is_empty() {
+            report.missing.push(MissingModItem {
+                title,
+                source: source_label,
+                filename: entry.filename.clone(),
+                reason: "Неизвестный ID проекта".to_string(),
+            });
+            continue;
+        }
+
+        let resolved: Result<(String, String, String, String), String> = match entry.source.as_str()
+        {
+            "modrinth" => match modrinth::latest_compatible_version(
+                &entry.project_id,
+                ptype,
+                Some(loader_slug),
+                Some(to_mc),
+            ) {
+                Ok(ver) => {
+                    let file = ver
+                        .files
+                        .iter()
+                        .find(|f| f.primary)
+                        .or_else(|| ver.files.first());
+                    if let Some(f) = file {
+                        Ok((ver.id, ver.version_number, f.filename.clone(), f.url.clone()))
+                    } else {
+                        Err("В релизе нет файлов".to_string())
+                    }
+                }
+                Err(_) => Err(format!("Нет версии для {} {}", loader_slug, to_mc)),
+            },
+            "curseforge" => match curseforge::latest_compatible_file(
+                &entry.project_id,
+                ptype,
+                Some(loader_slug),
+                Some(to_mc),
+            ) {
+                Ok(file) => {
+                    if let Some(url) = file.download_url {
+                        Ok((file.file_id, file.display_name, file.file_name, url))
+                    } else {
+                        Err("Автор запретил скачивание через лаунчер".to_string())
+                    }
+                }
+                Err(_) => Err(format!("Нет версии для {} {}", loader_slug, to_mc)),
+            },
+            _ => Err("Неизвестный источник мода".to_string()),
+        };
+
+        let (new_ver_id, new_ver_num, new_fname, dl_url) = match resolved {
+            Ok(v) => v,
+            Err(reason) => {
+                report.missing.push(MissingModItem {
+                    title,
+                    source: source_label,
+                    filename: entry.filename.clone(),
+                    reason,
+                });
+                continue;
+            }
+        };
+
+        match modrinth::download_to_instance(&dl_url, &new_fname, ptype, instance_dir) {
+            Ok(saved_name) => {
+                let old_name = entry.filename.clone();
+                if old_name != saved_name {
+                    let old_p = dir.join(&old_name);
+                    let old_d = dir.join(format!("{}.disabled", old_name));
+                    if old_p.is_file() {
+                        let _ = fs::remove_file(old_p);
+                    } else if old_d.is_file() {
+                        let _ = fs::remove_file(old_d);
+                    }
+                }
+                if was_disabled {
+                    let src_p = dir.join(&saved_name);
+                    let dst_p = dir.join(format!("{}.disabled", saved_name));
+                    if src_p.is_file() {
+                        let _ = fs::rename(src_p, dst_p);
+                    }
+                }
+                let old_ver = entry
+                    .version_number
+                    .clone()
+                    .unwrap_or_else(|| entry.filename.clone());
+                let mut updated_entry = entry.clone();
+                updated_entry.filename = saved_name.clone();
+                updated_entry.version_id = Some(new_ver_id);
+                updated_entry.version_number = Some(new_ver_num.clone());
+                manifest.insert(updated_entry.project_id.clone(), updated_entry);
+                let _ = save_installed_projects(instance_dir, &manifest);
+
+                report.updated.push(MigratedModItem {
+                    title,
+                    source: source_label,
+                    old_version: old_ver,
+                    new_version: new_ver_num,
+                    new_filename: saved_name,
+                });
+            }
+            Err(e) => {
+                report.missing.push(MissingModItem {
+                    title,
+                    source: source_label,
+                    filename: entry.filename.clone(),
+                    reason: format!("Ошибка загрузки: {}", e),
+                });
+            }
+        }
+    }
+
+    report
 }
 
 fn find_latest_crash_report(instance_dir: &Path) -> Option<PathBuf> {

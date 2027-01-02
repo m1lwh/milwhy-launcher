@@ -358,6 +358,20 @@ pub struct LauncherConfig {
     pub discord_rpc_enabled: bool,
     #[serde(default = "default_true")]
     pub milwhy_share_server: bool,
+    #[serde(default = "default_true")]
+    pub notify_friend_in_game: bool,
+    #[serde(default = "default_true")]
+    pub notify_server_invite: bool,
+    #[serde(default = "default_true")]
+    pub notify_build_updated: bool,
+    #[serde(default = "default_true")]
+    pub notify_friend_coop_started: bool,
+    #[serde(default = "default_true")]
+    pub tray_enabled: bool,
+    #[serde(default = "default_startup_page")]
+    pub startup_page: String,
+    #[serde(default)]
+    pub hidden_pages: Vec<String>,
     pub verify_hashes: bool,
     pub concurrent_downloads: usize,
     pub delete_patchy: bool,
@@ -380,10 +394,16 @@ pub struct LauncherConfig {
     pub last_cloud_sync_at: u64,
     #[serde(default)]
     pub favorite_servers: Vec<ServerFavorite>,
+    #[serde(default)]
+    pub monitor_trial_used: bool,
 }
 
 fn default_backup_keep() -> u32 {
     6
+}
+
+fn default_startup_page() -> String {
+    "home".to_string()
 }
 
 impl Default for LauncherConfig {
@@ -420,6 +440,13 @@ impl Default for LauncherConfig {
             ms_client_id: String::new(),
             discord_rpc_enabled: true,
             milwhy_share_server: true,
+            notify_friend_in_game: true,
+            notify_server_invite: true,
+            notify_build_updated: true,
+            notify_friend_coop_started: true,
+            tray_enabled: true,
+            startup_page: default_startup_page(),
+            hidden_pages: Vec::new(),
             verify_hashes: true,
             concurrent_downloads: 8,
             delete_patchy: true,
@@ -436,6 +463,7 @@ impl Default for LauncherConfig {
             cloud_sync_enabled: false,
             last_cloud_sync_at: 0,
             favorite_servers: Vec::new(),
+            monitor_trial_used: false,
         }
     }
 }

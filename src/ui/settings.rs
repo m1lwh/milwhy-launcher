@@ -1079,6 +1079,125 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                 });
             });
 
+            ui.add_space(12.0);
+
+            draw_card_frame(p).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                section_header(ui, Icon::Home, "Стартовая вкладка, разделы и трей", p);
+                ui.add_space(10.0);
+
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(
+                        egui::RichText::new("Открывать при запуске:")
+                            .size(12.0)
+                            .color(p.text_muted),
+                    );
+                    let start_pages = [
+                        (crate::app::Page::Home, "Главная"),
+                        (crate::app::Page::Builds, "Сборки"),
+                        (crate::app::Page::Versions, "Версии"),
+                        (crate::app::Page::Friends, "Друзья"),
+                        (crate::app::Page::Feed, "Лента"),
+                        (crate::app::Page::Accounts, "Аккаунты"),
+                        (crate::app::Page::Console, "Консоль"),
+                        (crate::app::Page::Settings, "Настройки"),
+                    ];
+                    let current_lbl = start_pages
+                        .iter()
+                        .find(|(pg, _)| pg.slug() == app.cfg.startup_page)
+                        .map(|(_, l)| *l)
+                        .unwrap_or("Главная");
+                    egui::ComboBox::from_id_salt("settings_startup_page")
+                        .selected_text(current_lbl)
+                        .width(180.0)
+                        .show_ui(ui, |ui| {
+                            for (pg, lbl) in start_pages {
+                                if ui
+                                    .selectable_value(
+                                        &mut app.cfg.startup_page,
+                                        pg.slug().to_string(),
+                                        lbl,
+                                    )
+                                    .changed()
+                                {
+                                    changed = true;
+                                }
+                            }
+                        });
+                });
+
+                ui.add_space(10.0);
+                ui.label(
+                    egui::RichText::new("Скрыть ненужные разделы в боковом меню:")
+                        .size(11.5)
+                        .color(p.text_muted),
+                );
+                ui.add_space(4.0);
+                let optional_pages = [
+                    (crate::app::Page::Builds, "Сборки"),
+                    (crate::app::Page::Versions, "Версии"),
+                    (crate::app::Page::Friends, "Друзья"),
+                    (crate::app::Page::Feed, "Лента"),
+                    (crate::app::Page::Accounts, "Аккаунты"),
+                    (crate::app::Page::Console, "Консоль"),
+                    (crate::app::Page::AiChat, "Чат с ИИ"),
+                ];
+                let mut toggle_pg: Option<crate::app::Page> = None;
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
+                    for (pg, lbl) in optional_pages {
+                        let hidden = app.is_page_hidden(pg);
+                        if action_button(
+                            ui,
+                            None,
+                            &format!("{}: {}", lbl, if hidden { "скрыт" } else { "виден" }),
+                            Vec2::new(140.0, 28.0),
+                            if hidden { p.surface } else { p.accent_deep },
+                            p.card_hover,
+                            if hidden { p.text_dim } else { p.accent },
+                            Some(if hidden { p.border } else { p.accent }),
+                            true,
+                        )
+                        .clicked()
+                        {
+                            toggle_pg = Some(pg);
+                        }
+                    }
+                });
+                if let Some(pg) = toggle_pg {
+                    app.toggle_page_hidden(pg);
+                    changed = true;
+                }
+
+                ui.add_space(10.0);
+                if toggle_row(
+                    ui,
+                    &mut app.cfg.tray_enabled,
+                    "Иконка в системном трее (быстрый запуск, загрузки, уведомления)",
+                    p,
+                ) {
+                    if app.cfg.tray_enabled {
+                        if app.tray.is_none() {
+                            let init = crate::core::tray::TrayState {
+                                quick_launch_label: app
+                                    .cfg
+                                    .selected_version
+                                    .clone()
+                                    .unwrap_or_default(),
+                                download_status: "нет".to_string(),
+                                notifications_enabled: app.any_notif_enabled(),
+                                unread_dm_count: app.dm_unread_total,
+                                can_launch: app.cfg.selected_version.is_some(),
+                            };
+                            app.tray = Some(crate::core::tray::TrayHandle::spawn(init));
+                        }
+                    } else {
+                        app.tray = None;
+                    }
+                    changed = true;
+                }
+            });
+
             crate::ui::extras::settings_cards(app, ui, p);
         });
 

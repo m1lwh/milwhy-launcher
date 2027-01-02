@@ -125,6 +125,63 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
             {
                 app.start_install_or_launch(true);
             }
+            if !active_id.is_empty() {
+                let access = app.monitor_access_state();
+                let (btn_lbl, bg, hov, fg, stroke, tip) = match access {
+                    crate::core::perf_monitor::MonitorAccess::Owner
+                    | crate::core::perf_monitor::MonitorAccess::Plus => (
+                        "Мониторинг",
+                        p.card,
+                        p.card_hover,
+                        p.accent,
+                        Some(p.accent.gamma_multiply(0.55)),
+                        "Запустить сборку с мониторингом FPS/RAM/CPU и ИИ-отчётом после выхода",
+                    ),
+                    crate::core::perf_monitor::MonitorAccess::TrialAvailable => (
+                        "Мониторинг (1 бесплатн.)",
+                        p.card,
+                        p.card_hover,
+                        p.success,
+                        Some(p.success.gamma_multiply(0.55)),
+                        "Один раз бесплатно попробовать мониторинг во время игры и ИИ-отчёт",
+                    ),
+                    crate::core::perf_monitor::MonitorAccess::Locked => (
+                        "Мониторинг",
+                        p.surface,
+                        p.surface,
+                        p.text_dim,
+                        Some(p.border),
+                        "Чтобы использовать эту функцию, приобретите подписку Plus на сайте",
+                    ),
+                };
+                let btn_w = if matches!(
+                    access,
+                    crate::core::perf_monitor::MonitorAccess::TrialAvailable
+                ) {
+                    196.0
+                } else {
+                    128.0
+                };
+                let m_resp = action_button(
+                    ui,
+                    Some(Icon::Bolt),
+                    btn_lbl,
+                    Vec2::new(btn_w, 32.0),
+                    bg,
+                    hov,
+                    fg,
+                    stroke,
+                    true,
+                )
+                .on_hover_text(tip);
+                if m_resp.clicked() {
+                    if access.can_use() {
+                        app.start_launch_with_monitor();
+                    } else {
+                        crate::core::ely::open_browser_url("https://milwhy.lol/");
+                    }
+                }
+            }
         });
     });
 
@@ -774,11 +831,35 @@ fn is_image_previewable(name: &str) -> bool {
 }
 
 fn show_inline_settings(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette) {
-    let Some(ref mut draft) = app.edit_draft else {
+    let Some(ref draft_ref) = app.edit_draft else {
         ui.label(egui::RichText::new("Выберите сборку").color(p.text_muted));
         return;
     };
+    let build_id = draft_ref.id.clone();
+    let current_mc = draft_ref.infer_mc_version();
+    let build_loader = draft_ref.loader();
+    let is_vanilla = build_loader == ModLoader::Vanilla;
+
+    let mut mc_choices: Vec<String> = app
+        .manifest
+        .as_ref()
+        .map(|m| {
+            m.versions
+                .iter()
+                .filter(|v| v.kind == "release")
+                .map(|v| v.id.clone())
+                .collect()
+        })
+        .unwrap_or_default();
+    if !current_mc.is_empty() && !mc_choices.contains(&current_mc) {
+        mc_choices.insert(0, current_mc.clone());
+    }
+    if app.edit_mc_version.trim().is_empty() {
+        app.edit_mc_version = current_mc.clone();
+    }
+
     let mut do_save = false;
+    let mut do_migrate: Option<(String, String, bool)> = None;
 
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
@@ -787,8 +868,108 @@ fn show_inline_settings(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette) {
                 ui.set_width(ui.available_width());
                 let w = ui.available_width();
 
+                ui.label(
+                    egui::RichText::new("Версия Minecraft")
+                        .size(11.0)
+                        .color(p.text_dim),
+                );
+                ui.add_space(3.0);
+                ui.horizontal(|ui| {
+                    egui::ComboBox::from_id_salt("inline_edit_mc_version")
+                        .width(180.0)
+                        .selected_text(&app.edit_mc_version)
+                        .show_ui(ui, |ui| {
+                            for rv in &mc_choices {
+                                ui.selectable_value(&mut app.edit_mc_version, rv.clone(), rv);
+                            }
+                        });
+                    draw_badge(
+                        ui,
+                        build_loader.badge(),
+                        loader_tag_colors(build_loader, p).0,
+                        loader_tag_colors(build_loader, p).1,
+                    );
+                });
+
+                let target_mc = app.edit_mc_version.trim().to_string();
+                let version_changed = !target_mc.is_empty() && target_mc != current_mc;
+                if version_changed {
+                    ui.add_space(8.0);
+                    egui::Frame::new()
+                        .fill(p.surface)
+                        .stroke(Stroke::new(1.2_f32, p.accent.gamma_multiply(0.55)))
+                        .corner_radius(CornerRadius::same(10))
+                        .inner_margin(egui::Margin::symmetric(12, 10))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.label(
+                                egui::RichText::new(format!(
+                                    "Смена версии сборки: {} -> {}",
+                                    current_mc, target_mc
+                                ))
+                                .font(bold_font(12.5))
+                                .color(p.text),
+                            );
+                            if !is_vanilla {
+                                ui.label(
+                                    egui::RichText::new(
+                                        "Моды с Modrinth и CurseForge будут автоматически обновлены под новую версию. Если мода нет на выбранной версии, в конце покажется отчёт.",
+                                    )
+                                    .size(11.0)
+                                    .color(p.text_muted),
+                                );
+                            }
+                            ui.add_space(6.0);
+                            ui.horizontal_wrapped(|ui| {
+                                if !is_vanilla {
+                                    if action_button(
+                                        ui,
+                                        Some(Icon::Refresh),
+                                        &format!("Обновить все моды под {}", target_mc),
+                                        Vec2::new(260.0, 34.0),
+                                        p.accent,
+                                        blend(p.accent, egui::Color32::WHITE, 0.14),
+                                        p.accent_text,
+                                        None,
+                                        !app.migrate_busy && !app.mods_tool_busy,
+                                    )
+                                    .clicked()
+                                    {
+                                        do_migrate = Some((build_id.clone(), target_mc.clone(), true));
+                                    }
+                                }
+                                if action_button(
+                                    ui,
+                                    Some(Icon::Check),
+                                    "Сменить только версию",
+                                    Vec2::new(190.0, 34.0),
+                                    p.card,
+                                    p.card_hover,
+                                    p.text,
+                                    Some(p.border_bright),
+                                    !app.migrate_busy && !app.mods_tool_busy,
+                                )
+                                .clicked()
+                                {
+                                    do_migrate = Some((build_id.clone(), target_mc.clone(), false));
+                                }
+                                if app.migrate_busy {
+                                    ui.spinner();
+                                    ui.label(
+                                        egui::RichText::new(&app.task_label)
+                                            .size(11.0)
+                                            .color(p.text_muted),
+                                    );
+                                }
+                            });
+                        });
+                }
+
+                ui.add_space(12.0);
                 ui.label(egui::RichText::new("Заметка").size(11.0).color(p.text_dim));
-                styled_input(ui, &mut draft.notes, w, false, p);
+                if let Some(ref mut draft) = app.edit_draft {
+                    styled_input(ui, &mut draft.notes, w, false, p);
+                }
                 ui.add_space(10.0);
 
                 toggle_row(ui, &mut app.edit_use_mem, "Своё ОЗУ (-Xmx)", p);
@@ -870,6 +1051,9 @@ fn show_inline_settings(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette) {
             });
         });
 
+    if let Some((bid, target_mc, with_mods)) = do_migrate {
+        app.start_migrate_build_version(bid, target_mc, with_mods);
+    }
     if do_save {
         let active_id = app.cfg.selected_version.clone().unwrap_or_default();
         app.save_edit_profile();

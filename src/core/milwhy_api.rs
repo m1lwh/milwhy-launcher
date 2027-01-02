@@ -7,6 +7,7 @@ use std::time::Duration;
 
 pub const MILWHY_API_URL: &str = "https://milwhy.lol";
 pub const MILWHY_SITE_URL: &str = "https://milwhy.lol/account.html";
+pub const MILWHY_PROFILE_URL: &str = "https://milwhy.lol/profile.html";
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct ApiUser {
@@ -28,7 +29,27 @@ pub struct ApiUser {
     #[serde(default)]
     pub is_owner: bool,
     #[serde(default)]
+    pub has_plus: bool,
+    #[serde(default)]
+    pub plus_lifetime: bool,
+    #[serde(default)]
+    pub plus_tier: String,
+    #[serde(default)]
+    pub monitor_trial_used: bool,
+    #[serde(default)]
+    pub plus_ai_used: u32,
+    #[serde(default = "default_plus_ai_limit")]
+    pub plus_ai_limit: u32,
+    #[serde(default)]
+    pub plus_ai_unlimited: bool,
+    #[serde(default)]
+    pub plus_ai_reset_at: u64,
+    #[serde(default)]
     pub playtime_secs: u64,
+}
+
+fn default_plus_ai_limit() -> u32 {
+    100
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, Default)]
@@ -128,6 +149,8 @@ pub struct IncomingBuild {
     #[serde(default)]
     pub sender_is_owner: bool,
     #[serde(default)]
+    pub sender_has_plus: bool,
+    #[serde(default)]
     pub name: String,
     #[serde(default)]
     pub mc_version: String,
@@ -161,6 +184,12 @@ pub struct ServerInvite {
     pub sender_skin_url: Option<String>,
     #[serde(default)]
     pub sender_is_owner: bool,
+    #[serde(default)]
+    pub sender_has_plus: bool,
+    #[serde(default)]
+    pub target_is_owner: bool,
+    #[serde(default)]
+    pub target_has_plus: bool,
     #[serde(default)]
     pub host: String,
     #[serde(default)]
@@ -213,7 +242,75 @@ pub struct FriendEntry {
     #[serde(default)]
     pub skin_url: Option<String>,
     #[serde(default)]
+    pub avatar_url: Option<String>,
+    #[serde(default)]
+    pub is_owner: bool,
+    #[serde(default)]
+    pub has_plus: bool,
+    #[serde(default)]
+    pub plus_lifetime: bool,
+    #[serde(default)]
+    pub plus_tier: String,
+    #[serde(default)]
     pub presence: FriendPresence,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+pub struct PublicProfile {
+    #[serde(default)]
+    pub username: String,
+    #[serde(default)]
+    pub uuid: String,
+    #[serde(default)]
+    pub skin_url: Option<String>,
+    #[serde(default)]
+    pub has_custom_skin: bool,
+    #[serde(default)]
+    pub skin_model: String,
+    #[serde(default)]
+    pub avatar_url: Option<String>,
+    #[serde(default)]
+    pub cover_url: Option<String>,
+    #[serde(default)]
+    pub is_admin: bool,
+    #[serde(default)]
+    pub is_owner: bool,
+    #[serde(default)]
+    pub has_plus: bool,
+    #[serde(default)]
+    pub plus_lifetime: bool,
+    #[serde(default)]
+    pub plus_tier: String,
+    #[serde(default)]
+    pub profile_visibility: String,
+    #[serde(default)]
+    pub is_self: bool,
+    #[serde(default)]
+    pub is_friend: bool,
+    #[serde(default)]
+    pub relationship: String,
+    #[serde(default)]
+    pub can_send_friend_request: bool,
+    #[serde(default)]
+    pub allow_friend_requests: bool,
+    #[serde(default)]
+    pub is_private: bool,
+    #[serde(default)]
+    pub profile_status: String,
+    #[serde(default)]
+    pub profile_bio: String,
+    #[serde(default)]
+    pub playtime_secs: u64,
+    #[serde(default)]
+    pub followers_count: u64,
+    #[serde(default)]
+    pub following_count: u64,
+    #[serde(default)]
+    pub is_following: bool,
+    #[serde(default)]
+    pub published_builds_count: usize,
+    #[serde(default)]
+    pub created_at: u64,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, Default)]
@@ -502,6 +599,63 @@ pub fn fetch_achievements(api_url: &str) -> Result<AchievementsResponse, String>
     })?;
     resp.into_json::<AchievementsResponse>()
         .map_err(|e| e.to_string())
+}
+
+pub fn fetch_public_profile(api_url: &str, uuid_or_name: &str) -> Result<PublicProfile, String> {
+    let clean = uuid_or_name.trim();
+    if clean.is_empty() {
+        return Err("Введите никнейм игрока".to_string());
+    }
+    let url = format!(
+        "{}/users/{}/profile",
+        clean_base(api_url),
+        url_encode_segment(clean)
+    );
+    let resp = authorized(api_url, |access_token| {
+        ureq::get(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", access_token))
+            .call()
+    })?;
+    resp.into_json::<PublicProfile>()
+        .map_err(|e| e.to_string())
+}
+
+pub fn fetch_user_achievements(
+    api_url: &str,
+    uuid_or_name: &str,
+) -> Result<AchievementsResponse, String> {
+    let clean = uuid_or_name.trim();
+    if clean.is_empty() {
+        return Err("Введите никнейм игрока".to_string());
+    }
+    let url = format!(
+        "{}/users/{}/achievements",
+        clean_base(api_url),
+        url_encode_segment(clean)
+    );
+    let resp = authorized(api_url, |access_token| {
+        ureq::get(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", access_token))
+            .call()
+    })?;
+    resp.into_json::<AchievementsResponse>()
+        .map_err(|e| e.to_string())
+}
+
+fn url_encode_segment(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for b in value.bytes() {
+        if b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.' {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{:02X}", b));
+        }
+    }
+    out
 }
 
 pub fn update_playtime(api_url: &str, playtime_secs: u64) -> Result<AchievementsResponse, String> {
@@ -992,6 +1146,117 @@ pub fn load_refresh_token() -> Option<String> {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MonitorAction {
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub target: String,
+    #[serde(default)]
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct MonitorAiResponse {
+    pub analysis: String,
+    #[serde(default)]
+    pub actions: Vec<MonitorAction>,
+    #[serde(default)]
+    pub trial_used: bool,
+    #[serde(default)]
+    pub has_plus: bool,
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn analyze_monitor_session(
+    api_url: &str,
+    build_id: &str,
+    mc_version: &str,
+    duration_secs: u64,
+    avg_cpu: f32,
+    peak_cpu: f32,
+    avg_ram_mb: f32,
+    peak_ram_mb: f32,
+    avg_fps: Option<f32>,
+    min_fps: Option<f32>,
+    lag_warnings: usize,
+    logs_excerpt: &str,
+    current_java: &str,
+    current_ram_mb: u32,
+    current_jvm_preset: &str,
+    installed_mods: &[String],
+) -> Result<MonitorAiResponse, String> {
+    let url = format!("{}/ai/monitor", clean_base(api_url));
+    let body = serde_json::json!({
+        "build_id": build_id,
+        "mc_version": mc_version,
+        "duration_secs": duration_secs,
+        "avg_cpu": avg_cpu,
+        "peak_cpu": peak_cpu,
+        "avg_ram_mb": avg_ram_mb,
+        "peak_ram_mb": peak_ram_mb,
+        "avg_fps": avg_fps,
+        "min_fps": min_fps,
+        "lag_warnings": lag_warnings,
+        "logs_excerpt": logs_excerpt,
+        "current_java": current_java,
+        "current_ram_mb": current_ram_mb,
+        "current_jvm_preset": current_jvm_preset,
+        "installed_mods": installed_mods,
+    });
+    let resp = authorized(api_url, |access_token| {
+        ureq::post(&url)
+            .timeout(Duration::from_secs(50))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", access_token))
+            .send_json(body.clone())
+    })?;
+    resp.into_json::<MonitorAiResponse>()
+        .map_err(|e| format!("Ошибка ответа сервера: {}", e))
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct AiChatReply {
+    pub answer: String,
+    #[serde(default)]
+    pub plus_ai_used: Option<u32>,
+    #[serde(default)]
+    pub plus_ai_limit: Option<u32>,
+    #[serde(default)]
+    pub plus_ai_unlimited: Option<bool>,
+    #[serde(default)]
+    pub plus_ai_reset_at: Option<u64>,
+}
+
+pub fn send_ai_chat_message(
+    api_url: &str,
+    message: &str,
+    context: &str,
+    history: &[(String, String)],
+) -> Result<AiChatReply, String> {
+    let url = format!("{}/ai/plus-chat", clean_base(api_url));
+    let hist_json: Vec<serde_json::Value> = history
+        .iter()
+        .map(|(r, t)| serde_json::json!({ "role": r, "text": t }))
+        .collect();
+    let body = serde_json::json!({
+        "message": message,
+        "context": context,
+        "history": hist_json,
+    });
+    let resp = authorized(api_url, |access_token| {
+        ureq::post(&url)
+            .timeout(Duration::from_secs(45))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", access_token))
+            .send_json(body.clone())
+    })?;
+    resp.into_json::<AiChatReply>()
+        .map_err(|e| format!("Ошибка ответа сервера: {}", e))
+}
+
 pub fn delete_refresh_token() {
     #[cfg(not(target_os = "macos"))]
     {
@@ -1009,6 +1274,1333 @@ pub fn delete_refresh_token() {
             ])
             .status();
     }
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+pub struct ShowcaseQuota {
+    #[serde(default)]
+    pub tier: String,
+    #[serde(default)]
+    pub limit: Option<usize>,
+    #[serde(default)]
+    pub used: usize,
+    #[serde(default)]
+    pub unlimited: bool,
+    #[serde(default)]
+    pub can_publish: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+pub struct ShowcaseImage {
+    #[serde(default)]
+    pub id: i64,
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub position: i32,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+pub struct ShowcaseComment {
+    #[serde(default)]
+    pub id: i64,
+    #[serde(default)]
+    pub user_id: i64,
+    #[serde(default)]
+    pub username: String,
+    #[serde(default)]
+    pub uuid: String,
+    #[serde(default)]
+    pub user_has_plus: bool,
+    #[serde(default)]
+    pub user_is_owner: bool,
+    #[serde(default)]
+    pub avatar_url: Option<String>,
+    #[serde(default)]
+    pub skin_url: Option<String>,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub can_delete: bool,
+    #[serde(default)]
+    pub can_moderate: bool,
+    #[serde(default)]
+    pub created_at: u64,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+pub struct ShowcaseBuild {
+    #[serde(default)]
+    pub id: i64,
+    #[serde(default)]
+    pub code: String,
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub summary: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub mc_version: String,
+    #[serde(default)]
+    pub loader: String,
+    #[serde(default)]
+    pub loader_version: String,
+    #[serde(default)]
+    pub mod_count: usize,
+    #[serde(default)]
+    pub owner_id: i64,
+    #[serde(default)]
+    pub owner_name: String,
+    #[serde(default)]
+    pub owner_uuid: String,
+    #[serde(default)]
+    pub owner_has_plus: bool,
+    #[serde(default)]
+    pub owner_is_owner: bool,
+    #[serde(default)]
+    pub owner_avatar_url: Option<String>,
+    #[serde(default)]
+    pub owner_skin_url: Option<String>,
+    #[serde(default)]
+    pub avatar_url: Option<String>,
+    #[serde(default)]
+    pub banner_url: Option<String>,
+    #[serde(default)]
+    pub images: Vec<ShowcaseImage>,
+    #[serde(default)]
+    pub projects: Vec<serde_json::Value>,
+    #[serde(default)]
+    pub comments: Vec<ShowcaseComment>,
+    #[serde(default)]
+    pub likes_count: u64,
+    #[serde(default)]
+    pub installs_count: u64,
+    #[serde(default)]
+    pub comments_count: u64,
+    #[serde(default)]
+    pub liked_by_me: bool,
+    #[serde(default)]
+    pub author_followed: bool,
+    #[serde(default)]
+    pub is_mine: bool,
+    #[serde(default)]
+    pub can_manage: bool,
+    #[serde(default)]
+    pub created_at: u64,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+struct ShowcaseListResp {
+    #[serde(default)]
+    builds: Vec<ShowcaseBuild>,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+struct ShowcaseCommentsResp {
+    #[serde(default)]
+    comments: Vec<ShowcaseComment>,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct LikeToggleResp {
+    #[serde(default)]
+    pub liked: bool,
+    #[serde(default)]
+    pub likes_count: u64,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct FollowToggleResp {
+    #[serde(default)]
+    pub following: bool,
+    #[serde(default)]
+    pub followers_count: u64,
+}
+
+pub fn fetch_showcase_quota(api_url: &str) -> Result<ShowcaseQuota, String> {
+    let url = format!("{}/showcase/quota", clean_base(api_url));
+    let resp = authorized(api_url, |tok| {
+        ureq::get(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", tok))
+            .call()
+    })?;
+    resp.into_json::<ShowcaseQuota>().map_err(|e| e.to_string())
+}
+
+pub fn fetch_showcase_builds(
+    api_url: &str,
+    sort: &str,
+    query: &str,
+    author: &str,
+) -> Result<Vec<ShowcaseBuild>, String> {
+    let url = format!(
+        "{}/showcase/builds?sort={}&q={}&author={}&limit=40",
+        clean_base(api_url),
+        url_encode_segment(sort),
+        url_encode_segment(query.trim()),
+        url_encode_segment(author.trim()),
+    );
+    let resp = authorized(api_url, |tok| {
+        ureq::get(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", tok))
+            .call()
+    })?;
+    resp.into_json::<ShowcaseListResp>()
+        .map(|r| r.builds)
+        .map_err(|e| e.to_string())
+}
+
+pub fn fetch_showcase_detail(api_url: &str, code: &str) -> Result<ShowcaseBuild, String> {
+    let url = format!(
+        "{}/showcase/builds/{}",
+        clean_base(api_url),
+        url_encode_segment(&code.trim().to_uppercase())
+    );
+    let resp = authorized(api_url, |tok| {
+        ureq::get(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", tok))
+            .call()
+    })?;
+    resp.into_json::<ShowcaseBuild>().map_err(|e| e.to_string())
+}
+
+pub fn publish_showcase_build(
+    api_url: &str,
+    name: &str,
+    summary: &str,
+    description: &str,
+    mc_version: &str,
+    loader: &str,
+    loader_version: &str,
+    build: serde_json::Value,
+) -> Result<ShowcaseBuild, String> {
+    let url = format!("{}/showcase/builds", clean_base(api_url));
+    let body = serde_json::json!({
+        "name": name,
+        "summary": summary,
+        "description": description,
+        "mc_version": mc_version,
+        "loader": loader,
+        "loader_version": loader_version,
+        "build": build,
+    });
+    let resp = authorized(api_url, |tok| {
+        ureq::post(&url)
+            .timeout(Duration::from_secs(25))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", tok))
+            .send_json(body.clone())
+    })?;
+    resp.into_json::<ShowcaseBuild>().map_err(|e| e.to_string())
+}
+
+pub fn update_showcase_build(
+    api_url: &str,
+    code: &str,
+    name: &str,
+    summary: &str,
+    description: &str,
+) -> Result<ShowcaseBuild, String> {
+    let url = format!(
+        "{}/showcase/builds/{}",
+        clean_base(api_url),
+        url_encode_segment(&code.trim().to_uppercase())
+    );
+    let body = serde_json::json!({
+        "name": name,
+        "summary": summary,
+        "description": description,
+    });
+    let resp = authorized(api_url, |tok| {
+        ureq::patch(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", tok))
+            .send_json(body.clone())
+    })?;
+    resp.into_json::<ShowcaseBuild>().map_err(|e| e.to_string())
+}
+
+pub fn delete_showcase_build(api_url: &str, code: &str) -> Result<(), String> {
+    let url = format!(
+        "{}/showcase/builds/{}",
+        clean_base(api_url),
+        url_encode_segment(&code.trim().to_uppercase())
+    );
+    authorized(api_url, |tok| {
+        ureq::delete(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", tok))
+            .call()
+    })?;
+    Ok(())
+}
+
+pub fn upload_showcase_media(
+    api_url: &str,
+    code: &str,
+    kind: &str,
+    filename: &str,
+    bytes: &[u8],
+) -> Result<ShowcaseBuild, String> {
+    let url = format!(
+        "{}/showcase/builds/{}/media",
+        clean_base(api_url),
+        url_encode_segment(&code.trim().to_uppercase())
+    );
+    let boundary = format!("----MilwhyShowcase{}", uuid::Uuid::new_v4().simple());
+    let lower = filename.to_lowercase();
+    let content_type = if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
+        "image/jpeg"
+    } else if lower.ends_with(".webp") {
+        "image/webp"
+    } else {
+        "image/png"
+    };
+    let safe_name: String = filename
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '_' || *c == '-')
+        .take(64)
+        .collect();
+    let safe_name = if safe_name.is_empty() {
+        "image.png".to_string()
+    } else {
+        safe_name
+    };
+    let mut body = Vec::with_capacity(bytes.len() + 512);
+    body.extend_from_slice(format!("--{}\r\n", boundary).as_bytes());
+    body.extend_from_slice(
+        format!(
+            "Content-Disposition: form-data; name=\"kind\"\r\n\r\n{}\r\n",
+            kind
+        )
+        .as_bytes(),
+    );
+    body.extend_from_slice(format!("--{}\r\n", boundary).as_bytes());
+    body.extend_from_slice(
+        format!(
+            "Content-Disposition: form-data; name=\"file\"; filename=\"{}\"\r\nContent-Type: {}\r\n\r\n",
+            safe_name, content_type
+        )
+        .as_bytes(),
+    );
+    body.extend_from_slice(bytes);
+    body.extend_from_slice(b"\r\n");
+    body.extend_from_slice(format!("--{}--\r\n", boundary).as_bytes());
+    let ctype = format!("multipart/form-data; boundary={}", boundary);
+    let resp = authorized(api_url, |tok| {
+        ureq::post(&url)
+            .timeout(Duration::from_secs(45))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", tok))
+            .set("Content-Type", &ctype)
+            .send_bytes(&body)
+    })?;
+    resp.into_json::<ShowcaseBuild>().map_err(|e| e.to_string())
+}
+
+pub fn delete_showcase_image(
+    api_url: &str,
+    code: &str,
+    image_id: i64,
+) -> Result<ShowcaseBuild, String> {
+    let url = format!(
+        "{}/showcase/builds/{}/images/{}",
+        clean_base(api_url),
+        url_encode_segment(&code.trim().to_uppercase()),
+        image_id
+    );
+    let resp = authorized(api_url, |tok| {
+        ureq::delete(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", tok))
+            .call()
+    })?;
+    resp.into_json::<ShowcaseBuild>().map_err(|e| e.to_string())
+}
+
+pub fn toggle_showcase_like(api_url: &str, code: &str) -> Result<LikeToggleResp, String> {
+    let url = format!(
+        "{}/showcase/builds/{}/like",
+        clean_base(api_url),
+        url_encode_segment(&code.trim().to_uppercase())
+    );
+    let resp = authorized(api_url, |tok| {
+        ureq::post(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", tok))
+            .call()
+    })?;
+    resp.into_json::<LikeToggleResp>().map_err(|e| e.to_string())
+}
+
+pub fn add_showcase_comment(
+    api_url: &str,
+    code: &str,
+    text: &str,
+) -> Result<Vec<ShowcaseComment>, String> {
+    let url = format!(
+        "{}/showcase/builds/{}/comments",
+        clean_base(api_url),
+        url_encode_segment(&code.trim().to_uppercase())
+    );
+    let body = serde_json::json!({ "body": text });
+    let resp = authorized(api_url, |tok| {
+        ureq::post(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", tok))
+            .send_json(body.clone())
+    })?;
+    resp.into_json::<ShowcaseCommentsResp>()
+        .map(|r| r.comments)
+        .map_err(|e| e.to_string())
+}
+
+pub fn delete_showcase_comment(
+    api_url: &str,
+    code: &str,
+    comment_id: i64,
+) -> Result<Vec<ShowcaseComment>, String> {
+    let url = format!(
+        "{}/showcase/builds/{}/comments/{}",
+        clean_base(api_url),
+        url_encode_segment(&code.trim().to_uppercase()),
+        comment_id
+    );
+    let resp = authorized(api_url, |tok| {
+        ureq::delete(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", tok))
+            .call()
+    })?;
+    resp.into_json::<ShowcaseCommentsResp>()
+        .map(|r| r.comments)
+        .map_err(|e| e.to_string())
+}
+
+pub fn moderate_showcase_comment(
+    api_url: &str,
+    code: &str,
+    comment_id: i64,
+    action: &str,
+) -> Result<Vec<ShowcaseComment>, String> {
+    let url = format!(
+        "{}/showcase/builds/{}/comments/{}/moderate",
+        clean_base(api_url),
+        url_encode_segment(&code.trim().to_uppercase()),
+        comment_id
+    );
+    let resp = authorized(api_url, |tok| {
+        ureq::post(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", tok))
+            .send_form(&[("action", action)])
+    })?;
+    resp.into_json::<ShowcaseCommentsResp>()
+        .map(|r| r.comments)
+        .map_err(|e| e.to_string())
+}
+
+pub fn toggle_follow_user(api_url: &str, username: &str) -> Result<FollowToggleResp, String> {
+    let url = format!(
+        "{}/users/{}/follow",
+        clean_base(api_url),
+        url_encode_segment(username.trim())
+    );
+    let resp = authorized(api_url, |tok| {
+        ureq::post(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", tok))
+            .call()
+    })?;
+    resp.into_json::<FollowToggleResp>()
+        .map_err(|e| e.to_string())
+}
+
+pub fn install_showcase_build(api_url: &str, code: &str) -> Result<SharedBuildInfo, String> {
+    let url = format!(
+        "{}/showcase/builds/{}/install",
+        clean_base(api_url),
+        url_encode_segment(&code.trim().to_uppercase())
+    );
+    let resp = ureq::post(&url)
+        .timeout(Duration::from_secs(20))
+        .set("User-Agent", "MilwhyLauncher/0.1")
+        .call()
+        .map_err(extract_error)?;
+    resp.into_json::<SharedBuildInfo>().map_err(|e| e.to_string())
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+pub struct CoopQuota {
+    #[serde(default)]
+    pub tier: String,
+    #[serde(default)]
+    pub limit: usize,
+    #[serde(default)]
+    pub used: usize,
+    #[serde(default)]
+    pub can_create: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+pub struct CoopRoom {
+    #[serde(default)]
+    pub code: String,
+    #[serde(default)]
+    pub owner_id: i64,
+    #[serde(default)]
+    pub owner_name: String,
+    #[serde(default)]
+    pub owner_has_plus: bool,
+    #[serde(default)]
+    pub owner_is_owner: bool,
+    #[serde(default)]
+    pub build_name: String,
+    #[serde(default)]
+    pub mc_version: String,
+    #[serde(default)]
+    pub loader: String,
+    #[serde(default)]
+    pub address: String,
+    #[serde(default)]
+    pub ready: bool,
+    #[serde(default)]
+    pub friends_only: bool,
+    #[serde(default)]
+    pub is_mine: bool,
+    #[serde(default)]
+    pub created_at: u64,
+    #[serde(default)]
+    pub expires_at: u64,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct CoopRoomsResponse {
+    #[serde(default)]
+    pub quota: CoopQuota,
+    #[serde(default)]
+    pub my_rooms: Vec<CoopRoom>,
+    #[serde(default)]
+    pub friend_rooms: Vec<CoopRoom>,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct CoopCreateResp {
+    pub room: CoopRoom,
+    pub quota: CoopQuota,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+struct CoopRoomOnlyResp {
+    room: CoopRoom,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+struct CoopCloseResp {
+    #[serde(default)]
+    quota: CoopQuota,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct CoopJoinTarget {
+    #[serde(default)]
+    pub code: String,
+    #[serde(default)]
+    pub owner_name: String,
+    #[serde(default)]
+    pub build_name: String,
+    #[serde(default)]
+    pub mc_version: String,
+    #[serde(default)]
+    pub loader: String,
+    #[serde(default)]
+    pub host: String,
+    #[serde(default)]
+    pub port: u16,
+}
+
+pub fn fetch_coop_rooms(api_url: &str) -> Result<CoopRoomsResponse, String> {
+    let url = format!("{}/coop/rooms", clean_base(api_url));
+    let resp = authorized(api_url, |tok| {
+        ureq::get(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", tok))
+            .call()
+    })?;
+    resp.into_json::<CoopRoomsResponse>()
+        .map_err(|e| e.to_string())
+}
+
+pub fn create_coop_room(
+    api_url: &str,
+    build_name: &str,
+    mc_version: &str,
+    loader: &str,
+    address: &str,
+    friends_only: bool,
+) -> Result<CoopCreateResp, String> {
+    let url = format!("{}/coop/rooms", clean_base(api_url));
+    let body = serde_json::json!({
+        "build_name": build_name,
+        "mc_version": mc_version,
+        "loader": loader,
+        "address": address,
+        "friends_only": friends_only,
+    });
+    let resp = authorized(api_url, |tok| {
+        ureq::post(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", tok))
+            .send_json(body.clone())
+    })?;
+    resp.into_json::<CoopCreateResp>().map_err(|e| e.to_string())
+}
+
+pub fn update_coop_room_address(
+    api_url: &str,
+    code: &str,
+    address: &str,
+) -> Result<CoopRoom, String> {
+    let url = format!(
+        "{}/coop/rooms/{}",
+        clean_base(api_url),
+        url_encode_segment(&code.trim().to_uppercase())
+    );
+    let body = serde_json::json!({ "address": address });
+    let resp = authorized(api_url, |tok| {
+        ureq::patch(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", tok))
+            .send_json(body.clone())
+    })?;
+    resp.into_json::<CoopRoomOnlyResp>()
+        .map(|r| r.room)
+        .map_err(|e| e.to_string())
+}
+
+pub fn close_coop_room(api_url: &str, code: &str) -> Result<CoopQuota, String> {
+    let url = format!(
+        "{}/coop/rooms/{}",
+        clean_base(api_url),
+        url_encode_segment(&code.trim().to_uppercase())
+    );
+    let resp = authorized(api_url, |tok| {
+        ureq::delete(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", tok))
+            .call()
+    })?;
+    resp.into_json::<CoopCloseResp>()
+        .map(|r| r.quota)
+        .map_err(|e| e.to_string())
+}
+
+pub fn join_coop_room(api_url: &str, code: &str) -> Result<CoopJoinTarget, String> {
+    let url = format!(
+        "{}/coop/rooms/{}/join",
+        clean_base(api_url),
+        url_encode_segment(&code.trim().to_uppercase())
+    );
+    let resp = authorized(api_url, |tok| {
+        ureq::post(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", tok))
+            .call()
+    })?;
+    resp.into_json::<CoopJoinTarget>().map_err(|e| e.to_string())
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+pub struct ActivityItem {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub username: String,
+    #[serde(default)]
+    pub user_has_plus: bool,
+    #[serde(default)]
+    pub user_is_owner: bool,
+    #[serde(default)]
+    pub avatar_url: Option<String>,
+    #[serde(default)]
+    pub skin_url: Option<String>,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub subtitle: String,
+    #[serde(default)]
+    pub image_url: Option<String>,
+    #[serde(default)]
+    pub build_code: String,
+    #[serde(default)]
+    pub playtime_secs: u64,
+    #[serde(default)]
+    pub created_at: u64,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct ActivityFeedResp {
+    #[serde(default)]
+    pub items: Vec<ActivityItem>,
+    #[serde(default)]
+    pub friends_count: usize,
+}
+
+pub fn fetch_activity_feed(api_url: &str, kind: &str) -> Result<ActivityFeedResp, String> {
+    let url = format!(
+        "{}/feed/activity?kind={}&limit=60",
+        clean_base(api_url),
+        url_encode_segment(kind)
+    );
+    let resp = authorized(api_url, |tok| {
+        ureq::get(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", tok))
+            .call()
+    })?;
+    resp.into_json::<ActivityFeedResp>()
+        .map_err(|e| e.to_string())
+}
+
+// --- Direct Messages ---
+
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+pub struct DmConversation {
+    #[serde(default)]
+    pub user_id: i64,
+    #[serde(default)]
+    pub uuid: String,
+    #[serde(default)]
+    pub username: String,
+    #[serde(default)]
+    pub has_plus: bool,
+    #[serde(default)]
+    pub is_owner: bool,
+    #[serde(default)]
+    pub avatar_url: Option<String>,
+    #[serde(default)]
+    pub skin_url: Option<String>,
+    #[serde(default)]
+    pub presence: FriendPresence,
+    #[serde(default)]
+    pub last_message: String,
+    #[serde(default)]
+    pub last_from_me: bool,
+    #[serde(default)]
+    pub last_at: u64,
+    #[serde(default)]
+    pub unread_count: usize,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct DmConversationsResp {
+    #[serde(default)]
+    pub conversations: Vec<DmConversation>,
+    #[serde(default)]
+    pub unread_total: usize,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+pub struct DmMessage {
+    #[serde(default)]
+    pub id: i64,
+    #[serde(default)]
+    pub sender_id: i64,
+    #[serde(default)]
+    pub from_me: bool,
+    #[serde(default)]
+    pub sender_name: String,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub created_at: u64,
+    #[serde(default)]
+    pub delivered: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct DmThreadResp {
+    #[serde(default)]
+    pub peer: String,
+    #[serde(default)]
+    pub peer_has_plus: bool,
+    #[serde(default)]
+    pub peer_is_owner: bool,
+    #[serde(default)]
+    pub messages: Vec<DmMessage>,
+}
+
+pub fn fetch_dm_conversations(api_url: &str) -> Result<DmConversationsResp, String> {
+    let url = format!("{}/dm/conversations", clean_base(api_url));
+    let resp = authorized(api_url, |tok| {
+        ureq::get(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", tok))
+            .call()
+    })?;
+    resp.into_json::<DmConversationsResp>()
+        .map_err(|e| e.to_string())
+}
+
+pub fn fetch_dm_thread(api_url: &str, username: &str) -> Result<DmThreadResp, String> {
+    let url = format!(
+        "{}/dm/{}",
+        clean_base(api_url),
+        url_encode_segment(username.trim())
+    );
+    let resp = authorized(api_url, |tok| {
+        ureq::get(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", tok))
+            .call()
+    })?;
+    resp.into_json::<DmThreadResp>().map_err(|e| e.to_string())
+}
+
+pub fn send_dm_message(
+    api_url: &str,
+    username: &str,
+    text: &str,
+) -> Result<DmThreadResp, String> {
+    let url = format!(
+        "{}/dm/{}",
+        clean_base(api_url),
+        url_encode_segment(username.trim())
+    );
+    let body = serde_json::json!({ "body": text });
+    let resp = authorized(api_url, |tok| {
+        ureq::post(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", tok))
+            .send_json(body.clone())
+    })?;
+    resp.into_json::<DmThreadResp>().map_err(|e| e.to_string())
+}
+
+pub fn delete_dm_message(api_url: &str, msg_id: i64) -> Result<(), String> {
+    let url = format!("{}/dm/messages/{}", clean_base(api_url), msg_id);
+    authorized(api_url, |tok| {
+        ureq::delete(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", tok))
+            .call()
+    })?;
+    Ok(())
+}
+
+// --- Game Lobbies ---
+
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+pub struct LobbyMember {
+    #[serde(default)]
+    pub user_id: i64,
+    #[serde(default)]
+    pub username: String,
+    #[serde(default)]
+    pub role: String,
+    #[serde(default)]
+    pub ready: bool,
+    #[serde(default)]
+    pub has_plus: bool,
+    #[serde(default)]
+    pub is_owner: bool,
+    #[serde(default)]
+    pub presence: FriendPresence,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+pub struct LobbyServerOption {
+    #[serde(default)]
+    pub id: i64,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub host: String,
+    #[serde(default)]
+    pub port: u16,
+    #[serde(default)]
+    pub proposed_by: String,
+    #[serde(default)]
+    pub votes: usize,
+    #[serde(default)]
+    pub voted_by_me: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+pub struct GameLobby {
+    #[serde(default)]
+    pub id: i64,
+    #[serde(default)]
+    pub owner_id: i64,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub mc_version: String,
+    #[serde(default)]
+    pub loader: String,
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub is_owner: bool,
+    #[serde(default)]
+    pub my_ready: bool,
+    #[serde(default)]
+    pub ready_count: usize,
+    #[serde(default)]
+    pub members_count: usize,
+    #[serde(default)]
+    pub members: Vec<LobbyMember>,
+    #[serde(default)]
+    pub servers: Vec<LobbyServerOption>,
+    #[serde(default)]
+    pub created_at: u64,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+struct LobbiesListResp {
+    #[serde(default)]
+    lobbies: Vec<GameLobby>,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+struct LobbyOneResp {
+    lobby: GameLobby,
+}
+
+pub fn fetch_lobbies(api_url: &str) -> Result<Vec<GameLobby>, String> {
+    let url = format!("{}/lobbies", clean_base(api_url));
+    let resp = authorized(api_url, |tok| {
+        ureq::get(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", tok))
+            .call()
+    })?;
+    resp.into_json::<LobbiesListResp>()
+        .map(|r| r.lobbies)
+        .map_err(|e| e.to_string())
+}
+
+pub fn create_lobby(
+    api_url: &str,
+    name: &str,
+    mc_version: &str,
+    loader: &str,
+) -> Result<GameLobby, String> {
+    let url = format!("{}/lobbies", clean_base(api_url));
+    let body = serde_json::json!({
+        "name": name,
+        "mc_version": mc_version,
+        "loader": loader,
+    });
+    let resp = authorized(api_url, |tok| {
+        ureq::post(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", tok))
+            .send_json(body.clone())
+    })?;
+    resp.into_json::<LobbyOneResp>()
+        .map(|r| r.lobby)
+        .map_err(|e| e.to_string())
+}
+
+pub fn invite_to_lobby(api_url: &str, lobby_id: i64, username: &str) -> Result<GameLobby, String> {
+    let url = format!("{}/lobbies/{}/invite", clean_base(api_url), lobby_id);
+    let body = serde_json::json!({ "username": username });
+    let resp = authorized(api_url, |tok| {
+        ureq::post(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", tok))
+            .send_json(body.clone())
+    })?;
+    resp.into_json::<LobbyOneResp>()
+        .map(|r| r.lobby)
+        .map_err(|e| e.to_string())
+}
+
+pub fn set_lobby_ready(api_url: &str, lobby_id: i64, ready: bool) -> Result<GameLobby, String> {
+    let url = format!("{}/lobbies/{}/ready", clean_base(api_url), lobby_id);
+    let body = serde_json::json!({ "ready": ready });
+    let resp = authorized(api_url, |tok| {
+        ureq::post(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", tok))
+            .send_json(body.clone())
+    })?;
+    resp.into_json::<LobbyOneResp>()
+        .map(|r| r.lobby)
+        .map_err(|e| e.to_string())
+}
+
+pub fn add_lobby_server(
+    api_url: &str,
+    lobby_id: i64,
+    name: &str,
+    host: &str,
+) -> Result<GameLobby, String> {
+    let url = format!("{}/lobbies/{}/servers", clean_base(api_url), lobby_id);
+    let body = serde_json::json!({ "name": name, "host": host, "port": 25565 });
+    let resp = authorized(api_url, |tok| {
+        ureq::post(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", tok))
+            .send_json(body.clone())
+    })?;
+    resp.into_json::<LobbyOneResp>()
+        .map(|r| r.lobby)
+        .map_err(|e| e.to_string())
+}
+
+pub fn vote_lobby_server(api_url: &str, lobby_id: i64, server_id: i64) -> Result<GameLobby, String> {
+    let url = format!("{}/lobbies/{}/vote", clean_base(api_url), lobby_id);
+    let body = serde_json::json!({ "server_id": server_id });
+    let resp = authorized(api_url, |tok| {
+        ureq::post(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", tok))
+            .send_json(body.clone())
+    })?;
+    resp.into_json::<LobbyOneResp>()
+        .map(|r| r.lobby)
+        .map_err(|e| e.to_string())
+}
+
+pub fn set_lobby_status(api_url: &str, lobby_id: i64, status: &str) -> Result<GameLobby, String> {
+    let url = format!("{}/lobbies/{}/status", clean_base(api_url), lobby_id);
+    let body = serde_json::json!({ "status": status });
+    let resp = authorized(api_url, |tok| {
+        ureq::post(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", tok))
+            .send_json(body.clone())
+    })?;
+    resp.into_json::<LobbyOneResp>()
+        .map(|r| r.lobby)
+        .map_err(|e| e.to_string())
+}
+
+pub fn delete_or_leave_lobby(api_url: &str, lobby_id: i64) -> Result<(), String> {
+    let url = format!("{}/lobbies/{}", clean_base(api_url), lobby_id);
+    authorized(api_url, |tok| {
+        ureq::delete(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", tok))
+            .call()
+    })?;
+    Ok(())
+}
+
+// --- Community Themes ---
+
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+pub struct ThemeQuota {
+    #[serde(default)]
+    pub tier: String,
+    #[serde(default)]
+    pub limit: usize,
+    #[serde(default)]
+    pub used: usize,
+    #[serde(default)]
+    pub can_publish: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+pub struct ThemeComment {
+    #[serde(default)]
+    pub id: i64,
+    #[serde(default)]
+    pub user_id: i64,
+    #[serde(default)]
+    pub username: String,
+    #[serde(default)]
+    pub user_has_plus: bool,
+    #[serde(default)]
+    pub user_is_owner: bool,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub can_delete: bool,
+    #[serde(default)]
+    pub can_moderate: bool,
+    #[serde(default)]
+    pub created_at: u64,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+pub struct CommunityTheme {
+    #[serde(default)]
+    pub id: i64,
+    #[serde(default)]
+    pub owner_id: i64,
+    #[serde(default)]
+    pub owner_name: String,
+    #[serde(default)]
+    pub owner_has_plus: bool,
+    #[serde(default)]
+    pub owner_is_owner: bool,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub theme: serde_json::Value,
+    #[serde(default)]
+    pub dominant_hex: String,
+    #[serde(default)]
+    pub avatar_url: Option<String>,
+    #[serde(default)]
+    pub avg_rating: f64,
+    #[serde(default)]
+    pub ratings_count: usize,
+    #[serde(default)]
+    pub my_rating: u8,
+    #[serde(default)]
+    pub installs_count: u64,
+    #[serde(default)]
+    pub comments_count: u64,
+    #[serde(default)]
+    pub can_manage: bool,
+    #[serde(default)]
+    pub comments: Vec<ThemeComment>,
+    #[serde(default)]
+    pub created_at: u64,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+struct ThemesListResp {
+    #[serde(default)]
+    themes: Vec<CommunityTheme>,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+struct ThemeCommentsResp {
+    #[serde(default)]
+    comments: Vec<ThemeComment>,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct ThemeRateResp {
+    #[serde(default)]
+    pub avg_rating: f64,
+    #[serde(default)]
+    pub ratings_count: usize,
+    #[serde(default)]
+    pub my_rating: u8,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct ThemeInstallResp {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub theme: serde_json::Value,
+}
+
+pub fn fetch_theme_quota(api_url: &str) -> Result<ThemeQuota, String> {
+    let url = format!("{}/themes/quota", clean_base(api_url));
+    let resp = authorized(api_url, |tok| {
+        ureq::get(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", tok))
+            .call()
+    })?;
+    resp.into_json::<ThemeQuota>().map_err(|e| e.to_string())
+}
+
+pub fn fetch_themes(api_url: &str, sort: &str, q: &str) -> Result<Vec<CommunityTheme>, String> {
+    let url = format!(
+        "{}/themes?sort={}&q={}&limit=40",
+        clean_base(api_url),
+        url_encode_segment(sort),
+        url_encode_segment(q.trim()),
+    );
+    let resp = authorized(api_url, |tok| {
+        ureq::get(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", tok))
+            .call()
+    })?;
+    resp.into_json::<ThemesListResp>()
+        .map(|r| r.themes)
+        .map_err(|e| e.to_string())
+}
+
+pub fn fetch_theme_detail(api_url: &str, theme_id: i64) -> Result<CommunityTheme, String> {
+    let url = format!("{}/themes/{}", clean_base(api_url), theme_id);
+    let resp = authorized(api_url, |tok| {
+        ureq::get(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", tok))
+            .call()
+    })?;
+    resp.into_json::<CommunityTheme>().map_err(|e| e.to_string())
+}
+
+pub fn publish_theme(
+    api_url: &str,
+    name: &str,
+    description: &str,
+    theme: serde_json::Value,
+) -> Result<CommunityTheme, String> {
+    let url = format!("{}/themes", clean_base(api_url));
+    let body = serde_json::json!({
+        "name": name,
+        "description": description,
+        "theme": theme,
+    });
+    let resp = authorized(api_url, |tok| {
+        ureq::post(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", tok))
+            .send_json(body.clone())
+    })?;
+    resp.into_json::<CommunityTheme>().map_err(|e| e.to_string())
+}
+
+pub fn delete_theme(api_url: &str, theme_id: i64) -> Result<(), String> {
+    let url = format!("{}/themes/{}", clean_base(api_url), theme_id);
+    authorized(api_url, |tok| {
+        ureq::delete(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", tok))
+            .call()
+    })?;
+    Ok(())
+}
+
+pub fn install_theme(api_url: &str, theme_id: i64) -> Result<ThemeInstallResp, String> {
+    let url = format!("{}/themes/{}/install", clean_base(api_url), theme_id);
+    let resp = ureq::post(&url)
+        .timeout(Duration::from_secs(15))
+        .set("User-Agent", "MilwhyLauncher/0.1")
+        .call()
+        .map_err(extract_error)?;
+    resp.into_json::<ThemeInstallResp>()
+        .map_err(|e| e.to_string())
+}
+
+pub fn rate_theme(api_url: &str, theme_id: i64, rating: u8) -> Result<ThemeRateResp, String> {
+    let url = format!("{}/themes/{}/rate", clean_base(api_url), theme_id);
+    let body = serde_json::json!({ "rating": rating });
+    let resp = authorized(api_url, |tok| {
+        ureq::post(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", tok))
+            .send_json(body.clone())
+    })?;
+    resp.into_json::<ThemeRateResp>().map_err(|e| e.to_string())
+}
+
+pub fn add_theme_comment(
+    api_url: &str,
+    theme_id: i64,
+    text: &str,
+) -> Result<Vec<ThemeComment>, String> {
+    let url = format!("{}/themes/{}/comments", clean_base(api_url), theme_id);
+    let body = serde_json::json!({ "body": text });
+    let resp = authorized(api_url, |tok| {
+        ureq::post(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", tok))
+            .send_json(body.clone())
+    })?;
+    resp.into_json::<ThemeCommentsResp>()
+        .map(|r| r.comments)
+        .map_err(|e| e.to_string())
+}
+
+pub fn delete_theme_comment(
+    api_url: &str,
+    theme_id: i64,
+    comment_id: i64,
+) -> Result<Vec<ThemeComment>, String> {
+    let url = format!(
+        "{}/themes/{}/comments/{}",
+        clean_base(api_url),
+        theme_id,
+        comment_id
+    );
+    let resp = authorized(api_url, |tok| {
+        ureq::delete(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", tok))
+            .call()
+    })?;
+    resp.into_json::<ThemeCommentsResp>()
+        .map(|r| r.comments)
+        .map_err(|e| e.to_string())
+}
+
+pub fn moderate_theme_comment(
+    api_url: &str,
+    theme_id: i64,
+    comment_id: i64,
+    action: &str,
+) -> Result<Vec<ThemeComment>, String> {
+    let url = format!(
+        "{}/themes/{}/comments/{}/moderate",
+        clean_base(api_url),
+        theme_id,
+        comment_id
+    );
+    let resp = authorized(api_url, |tok| {
+        ureq::post(&url)
+            .timeout(Duration::from_secs(15))
+            .set("User-Agent", "MilwhyLauncher/0.1")
+            .set("Authorization", &format!("Bearer {}", tok))
+            .send_form(&[("action", action)])
+    })?;
+    resp.into_json::<ThemeCommentsResp>()
+        .map(|r| r.comments)
+        .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

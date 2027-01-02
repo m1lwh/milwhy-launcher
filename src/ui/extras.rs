@@ -5,11 +5,12 @@ use crate::core::servers;
 use crate::core::storage::format_bytes;
 use crate::models::profile::BuildHistoryEntry;
 use crate::theme::{
-    action_button, blend, bold_font, draw_card_frame, styled_input, toggle_row, Palette,
+    action_button, blend, bold_font, draw_badge, draw_card_frame, styled_input, toggle_row,
+    Palette,
 };
 use crate::ui::icons::Icon;
 use chrono::TimeZone;
-use egui::{CornerRadius, RichText, Stroke, Vec2};
+use egui::{Color32, CornerRadius, RichText, Stroke, Vec2};
 
 fn kind_label(kind: &IssueKind) -> &'static str {
     match kind {
@@ -238,6 +239,9 @@ pub fn incoming_builds_panel(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette
                                 .font(bold_font(13.0))
                                 .color(p.text),
                         );
+                        if item.sender_is_owner || item.sender_has_plus {
+                            crate::ui::draw_plus_badge(ui);
+                        }
                         if item.sender_is_owner {
                             ui.label(RichText::new("OWNER").font(bold_font(10.0)).color(p.accent));
                         }
@@ -1059,6 +1063,532 @@ pub fn show_recovery_modal(app: &mut MilwhyApp, ctx: &egui::Context, p: &Palette
     }
 }
 
+pub fn show_migrate_report_modal(app: &mut MilwhyApp, ctx: &egui::Context, p: &Palette) {
+    let Some(report) = app.migrate_report.clone() else {
+        return;
+    };
+    let screen = ctx.screen_rect();
+    egui::Area::new(egui::Id::new("migrate_report_dim"))
+        .order(egui::Order::Middle)
+        .fixed_pos(screen.min)
+        .show(ctx, |ui| {
+            ui.painter().rect_filled(
+                screen,
+                CornerRadius::ZERO,
+                Color32::from_black_alpha(170),
+            );
+        });
+
+    let mut close = false;
+    let mut open_history = false;
+    egui::Window::new("migrate_report_win")
+        .title_bar(false)
+        .collapsible(false)
+        .resizable(false)
+        .order(egui::Order::Foreground)
+        .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+        .fixed_size(Vec2::new(560.0, 440.0))
+        .frame(
+            egui::Frame::new()
+                .fill(p.surface)
+                .stroke(Stroke::new(1.2_f32, p.border_bright))
+                .corner_radius(CornerRadius::same(14))
+                .inner_margin(egui::Margin::same(18)),
+        )
+        .show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(format!("Отчёт обновления: {}", report.build_id))
+                        .font(bold_font(16.0))
+                        .color(p.text),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    draw_badge(
+                        ui,
+                        &format!("{} -> {}", report.from_mc, report.to_mc),
+                        p.accent,
+                        p.accent_soft,
+                    );
+                });
+            });
+            ui.add_space(8.0);
+            ui.horizontal_wrapped(|ui| {
+                draw_badge(
+                    ui,
+                    &format!("Обновлено: {}", report.updated.len()),
+                    p.success,
+                    p.success.gamma_multiply(0.16),
+                );
+                draw_badge(
+                    ui,
+                    &format!("Не найдено: {}", report.missing.len()),
+                    if report.missing.is_empty() {
+                        p.text_dim
+                    } else {
+                        p.danger
+                    },
+                    if report.missing.is_empty() {
+                        p.card
+                    } else {
+                        p.danger.gamma_multiply(0.16)
+                    },
+                );
+                if !report.untracked.is_empty() {
+                    draw_badge(
+                        ui,
+                        &format!("Вручную: {}", report.untracked.len()),
+                        p.warning,
+                        p.warning.gamma_multiply(0.16),
+                    );
+                }
+                if report.snapshot_created {
+                    draw_badge(
+                        ui,
+                        "Создан снэпшот",
+                        p.info,
+                        p.info.gamma_multiply(0.15),
+                    );
+                }
+            });
+            ui.add_space(10.0);
+
+            egui::ScrollArea::vertical()
+                .max_height(300.0)
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    if !report.missing.is_empty() {
+                        ui.label(
+                            RichText::new(format!(
+                                "Не удалось скачать под {} ({}):",
+                                report.to_mc,
+                                report.missing.len()
+                            ))
+                            .font(bold_font(12.5))
+                            .color(p.danger),
+                        );
+                        ui.add_space(4.0);
+                        for item in &report.missing {
+                            egui::Frame::new()
+                                .fill(p.card)
+                                .stroke(Stroke::new(1.0_f32, p.danger.gamma_multiply(0.35)))
+                                .corner_radius(CornerRadius::same(8))
+                                .inner_margin(egui::Margin::symmetric(10, 7))
+                                .show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    ui.horizontal(|ui| {
+                                        ui.label(
+                                            RichText::new(&item.title)
+                                                .font(bold_font(12.0))
+                                                .color(p.text),
+                                        );
+                                        if !item.source.is_empty() {
+                                            draw_badge(ui, &item.source, p.text_muted, p.surface);
+                                        }
+                                    });
+                                    ui.label(
+                                        RichText::new(&item.reason)
+                                            .size(11.0)
+                                            .color(p.text_muted),
+                                    );
+                                });
+                            ui.add_space(4.0);
+                        }
+                        ui.add_space(8.0);
+                    }
+
+                    if !report.updated.is_empty() {
+                        ui.label(
+                            RichText::new(format!("Обновлённые моды ({}):", report.updated.len()))
+                                .font(bold_font(12.5))
+                                .color(p.success),
+                        );
+                        ui.add_space(4.0);
+                        for item in &report.updated {
+                            egui::Frame::new()
+                                .fill(p.card)
+                                .stroke(Stroke::new(1.0_f32, p.border))
+                                .corner_radius(CornerRadius::same(8))
+                                .inner_margin(egui::Margin::symmetric(10, 6))
+                                .show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    ui.horizontal(|ui| {
+                                        ui.label(
+                                            RichText::new(&item.title)
+                                                .font(bold_font(12.0))
+                                                .color(p.text),
+                                        );
+                                        if !item.source.is_empty() {
+                                            draw_badge(ui, &item.source, p.accent, p.accent_soft);
+                                        }
+                                    });
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "{} -> {}",
+                                            item.old_version, item.new_version
+                                        ))
+                                        .size(10.5)
+                                        .color(p.text_dim),
+                                    );
+                                });
+                            ui.add_space(4.0);
+                        }
+                        ui.add_space(8.0);
+                    }
+
+                    if !report.untracked.is_empty() {
+                        ui.label(
+                            RichText::new(format!(
+                                "Добавлены вручную, не обновлялись ({}):",
+                                report.untracked.len()
+                            ))
+                            .font(bold_font(12.5))
+                            .color(p.warning),
+                        );
+                        ui.add_space(4.0);
+                        for fname in &report.untracked {
+                            ui.label(
+                                RichText::new(format!("• {}", fname))
+                                    .size(11.0)
+                                    .color(p.text_muted),
+                            );
+                        }
+                    }
+
+                    if report.missing.is_empty()
+                        && report.updated.is_empty()
+                        && report.untracked.is_empty()
+                    {
+                        ui.label(
+                            RichText::new(format!(
+                                "Версия сборки успешно изменена на {}.",
+                                report.to_mc
+                            ))
+                            .size(12.5)
+                            .color(p.text_muted),
+                        );
+                    }
+                });
+
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                if action_button(
+                    ui,
+                    Some(Icon::Check),
+                    "Закрыть",
+                    Vec2::new(112.0, 34.0),
+                    p.accent,
+                    blend(p.accent, Color32::WHITE, 0.14),
+                    p.accent_text,
+                    None,
+                    true,
+                )
+                .clicked()
+                {
+                    close = true;
+                }
+                if report.snapshot_created
+                    && action_button(
+                        ui,
+                        Some(Icon::Refresh),
+                        "История сборок",
+                        Vec2::new(146.0, 34.0),
+                        p.card,
+                        p.card_hover,
+                        p.text,
+                        Some(p.border_bright),
+                        true,
+                    )
+                    .clicked()
+                {
+                    open_history = true;
+                }
+            });
+        });
+
+    if close {
+        app.migrate_report = None;
+    } else if open_history {
+        app.migrate_report = None;
+        app.open_history_modal();
+    }
+}
+
+fn draw_sparkline(
+    ui: &mut egui::Ui,
+    title: &str,
+    value_text: &str,
+    values: &[f32],
+    color: Color32,
+    p: &Palette,
+) {
+    egui::Frame::new()
+        .fill(p.card)
+        .stroke(Stroke::new(1.0_f32, p.border))
+        .corner_radius(CornerRadius::same(9))
+        .inner_margin(egui::Margin::symmetric(10, 8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(title).font(bold_font(11.5)).color(p.text_muted));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(RichText::new(value_text).font(bold_font(11.5)).color(color));
+                });
+            });
+            ui.add_space(4.0);
+            let h = 44.0;
+            let (rect, _) =
+                ui.allocate_exact_size(Vec2::new(ui.available_width(), h), egui::Sense::hover());
+            ui.painter().rect_filled(rect, CornerRadius::same(5), p.surface);
+            if values.len() >= 2 {
+                let max_v = values
+                    .iter()
+                    .copied()
+                    .fold(1.0_f32, f32::max)
+                    .max(1.0);
+                let step_x = rect.width() / (values.len() - 1) as f32;
+                let pts: Vec<egui::Pos2> = values
+                    .iter()
+                    .enumerate()
+                    .map(|(i, v)| {
+                        let x = rect.left() + i as f32 * step_x;
+                        let norm = (*v / max_v).clamp(0.0, 1.0);
+                        let y = rect.bottom() - 4.0 - norm * (rect.height() - 8.0);
+                        egui::Pos2::new(x, y)
+                    })
+                    .collect();
+                ui.painter().add(egui::Shape::line(pts, Stroke::new(1.8_f32, color)));
+            } else {
+                ui.painter().text(
+                    rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    "Нет данных",
+                    egui::FontId::proportional(10.5),
+                    p.text_dim,
+                );
+            }
+        });
+}
+
+pub fn show_monitor_report_modal(app: &mut MilwhyApp, ctx: &egui::Context, p: &Palette) {
+    let Some(report) = app.monitor_report.clone() else {
+        return;
+    };
+    let screen = ctx.screen_rect();
+    egui::Area::new(egui::Id::new("monitor_report_dim"))
+        .order(egui::Order::Middle)
+        .fixed_pos(screen.min)
+        .show(ctx, |ui| {
+            ui.painter().rect_filled(
+                screen,
+                CornerRadius::ZERO,
+                Color32::from_black_alpha(175),
+            );
+        });
+
+    let mut close = false;
+    let mut triggered_action: Option<(crate::core::milwhy_api::MonitorAction, String)> = None;
+    egui::Window::new("monitor_report_win")
+        .title_bar(false)
+        .collapsible(false)
+        .resizable(false)
+        .order(egui::Order::Foreground)
+        .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+        .fixed_size(Vec2::new(640.0, 560.0))
+        .frame(
+            egui::Frame::new()
+                .fill(p.surface)
+                .stroke(Stroke::new(1.2_f32, p.border_bright))
+                .corner_radius(CornerRadius::same(14))
+                .inner_margin(egui::Margin::same(18)),
+        )
+        .show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(format!("Мониторинг: {}", report.build_id))
+                        .font(bold_font(16.0))
+                        .color(p.text),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    draw_badge(
+                        ui,
+                        &format!("{} сек", report.duration_secs),
+                        p.accent,
+                        p.accent_soft,
+                    );
+                    draw_badge(ui, &report.mc_version, p.text_muted, p.card);
+                });
+            });
+            ui.add_space(10.0);
+
+            let cpu_vals: Vec<f32> = report.samples.iter().map(|s| s.cpu_pct).collect();
+            let ram_vals: Vec<f32> = report.samples.iter().map(|s| s.ram_mb).collect();
+            let fps_vals: Vec<f32> = report.samples.iter().filter_map(|s| s.fps).collect();
+
+            ui.columns(3, |cols| {
+                draw_sparkline(
+                    &mut cols[0],
+                    "CPU",
+                    &format!("ср {:.0}% / пик {:.0}%", report.avg_cpu, report.peak_cpu),
+                    &cpu_vals,
+                    p.warning,
+                    p,
+                );
+                draw_sparkline(
+                    &mut cols[1],
+                    "RAM",
+                    &format!("ср {:.0} / пик {:.0} MB", report.avg_ram_mb, report.peak_ram_mb),
+                    &ram_vals,
+                    p.info,
+                    p,
+                );
+                let fps_txt = match (report.avg_fps, report.min_fps) {
+                    (Some(a), Some(m)) => format!("ср {:.0} / мин {:.0}", a, m),
+                    _ => "нет в логе".to_string(),
+                };
+                draw_sparkline(&mut cols[2], "FPS", &fps_txt, &fps_vals, p.success, p);
+            });
+
+            ui.add_space(8.0);
+            if report.lag_warnings > 0 {
+                draw_badge(
+                    ui,
+                    &format!("Предупреждений о лагах: {}", report.lag_warnings),
+                    p.warning,
+                    p.warning.gamma_multiply(0.16),
+                );
+                ui.add_space(6.0);
+            }
+
+            egui::Frame::new()
+                .fill(p.card)
+                .stroke(Stroke::new(1.0_f32, p.border))
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(egui::Margin::same(12))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(
+                        RichText::new("Анализ ИИ (Milwhy AI)")
+                            .font(bold_font(13.0))
+                            .color(p.accent),
+                    );
+                    ui.add_space(6.0);
+                    egui::ScrollArea::vertical()
+                        .max_height(240.0)
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            if report.ai_loading {
+                                ui.horizontal(|ui| {
+                                    ui.spinner();
+                                    ui.label(
+                                        RichText::new("ИИ сканирует логи и метрики сессии...")
+                                            .size(12.0)
+                                            .color(p.text_muted),
+                                    );
+                                });
+                            } else if let Some(err) = &report.ai_error {
+                                ui.label(
+                                    RichText::new(err)
+                                        .size(12.0)
+                                        .color(p.danger),
+                                );
+                            } else {
+                                ui.label(
+                                    RichText::new(&report.ai_text)
+                                        .size(12.0)
+                                        .color(p.text),
+                                );
+                            }
+                        });
+                });
+
+            if !report.ai_loading && report.ai_error.is_none() && !report.ai_actions.is_empty() {
+                ui.add_space(10.0);
+                ui.label(
+                    RichText::new("Умные действия (Milwhy AI):")
+                        .font(bold_font(12.0))
+                        .color(p.text_muted),
+                );
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    for act in &report.ai_actions {
+                        let w = (act.label.chars().count() as f32 * 7.2 + 46.0).clamp(120.0, 290.0);
+                        let ic = match act.kind.as_str() {
+                            "disable_mod" | "safe_mode" => Icon::Close,
+                            "set_java" | "set_memory" | "set_jvm_preset" => Icon::Sliders,
+                            "fix_conflicts" | "audit_mods" => Icon::Refresh,
+                            "open_mods_folder" => Icon::Folder,
+                            _ => Icon::Bolt,
+                        };
+                        let resp = action_button(
+                            ui,
+                            Some(ic),
+                            &act.label,
+                            Vec2::new(w, 32.0),
+                            p.card,
+                            p.accent_deep,
+                            p.accent,
+                            Some(p.accent.gamma_multiply(0.5)),
+                            true,
+                        );
+                        let resp = if !act.reason.trim().is_empty() {
+                            resp.on_hover_text(&act.reason)
+                        } else {
+                            resp
+                        };
+                        if resp.clicked() {
+                            triggered_action = Some((act.clone(), report.build_id.clone()));
+                        }
+                    }
+                });
+            }
+
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                if action_button(
+                    ui,
+                    Some(Icon::Check),
+                    "Закрыть",
+                    Vec2::new(118.0, 34.0),
+                    p.accent,
+                    blend(p.accent, Color32::WHITE, 0.14),
+                    p.accent_text,
+                    None,
+                    true,
+                )
+                .clicked()
+                {
+                    close = true;
+                }
+                if app.has_ai_chat_access()
+                    && !report.ai_loading
+                    && report.ai_error.is_none()
+                    && action_button(
+                        ui,
+                        Some(Icon::Sparkles),
+                        "Открыть в чате ИИ",
+                        Vec2::new(172.0, 34.0),
+                        p.card,
+                        p.card_hover,
+                        p.accent,
+                        Some(p.accent.gamma_multiply(0.55)),
+                        true,
+                    )
+                    .clicked()
+                {
+                    close = true;
+                    app.page = crate::app::Page::AiChat;
+                }
+            });
+        });
+
+    if let Some((act, bid)) = triggered_action {
+        app.apply_monitor_action(&act, &bid);
+    }
+    if close {
+        app.monitor_report = None;
+    }
+}
+
 pub fn mods_health_card(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette) {
     draw_card_frame(p).show(ui, |ui| {
         ui.set_width(ui.available_width());
@@ -1308,99 +1838,6 @@ pub fn mods_health_card(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette) {
 }
 
 pub fn friends_extras(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette) {
-    // Achievements + OWNER badge (account only)
-    if app.milwhy_access_token.is_some() {
-        ui.add_space(14.0);
-        draw_card_frame(p).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new("Достижения")
-                        .font(bold_font(14.0))
-                        .color(p.text),
-                );
-                if app
-                    .achievements
-                    .as_ref()
-                    .map(|a| a.is_owner)
-                    .unwrap_or(false)
-                {
-                    egui::Frame::new()
-                        .fill(blend(p.accent, p.warning, 0.35))
-                        .stroke(Stroke::new(1.0_f32, p.warning))
-                        .corner_radius(CornerRadius::same(6))
-                        .inner_margin(egui::Margin::symmetric(7, 2))
-                        .show(ui, |ui| {
-                            ui.label(
-                                RichText::new("OWNER")
-                                    .font(bold_font(10.5))
-                                    .color(p.accent_text),
-                            );
-                        });
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if action_button(
-                        ui,
-                        Some(Icon::Refresh),
-                        "Обновить",
-                        Vec2::new(108.0, 28.0),
-                        p.card,
-                        p.card_hover,
-                        p.text,
-                        Some(p.border_bright),
-                        !app.achievements_busy,
-                    )
-                    .clicked()
-                    {
-                        app.refresh_achievements();
-                    }
-                });
-            });
-            if let Some(data) = app.achievements.clone() {
-                ui.label(
-                    RichText::new(format!(
-                        "С нами: {} дн. | Наиграно: {:.1} ч | Открыто: {} из {}",
-                        data.tenure_days,
-                        data.playtime_secs as f64 / 3600.0,
-                        data.unlocked_count,
-                        data.total
-                    ))
-                    .size(11.5)
-                    .color(p.text_muted),
-                );
-                ui.add_space(6.0);
-                for ach in &data.achievements {
-                    ui.horizontal(|ui| {
-                        let col = if ach.unlocked { p.success } else { p.text_dim };
-                        ui.label(RichText::new(if ach.unlocked { "✔" } else { "•" }).color(col));
-                        ui.vertical(|ui| {
-                            ui.label(
-                                RichText::new(&ach.title)
-                                    .font(bold_font(12.0))
-                                    .color(if ach.unlocked { p.text } else { p.text_muted }),
-                            );
-                            ui.label(
-                                RichText::new(format!(
-                                    "{} ({:.0}%)",
-                                    ach.description,
-                                    ach.progress * 100.0
-                                ))
-                                .size(10.5)
-                                .color(p.text_dim),
-                            );
-                        });
-                    });
-                }
-            } else {
-                ui.label(
-                    RichText::new("Загрузка достижений...")
-                        .size(11.5)
-                        .color(p.text_dim),
-                );
-            }
-        });
-    }
-
     // Favorites (available without an account)
     ui.add_space(14.0);
     draw_card_frame(p).show(ui, |ui| {
@@ -1434,11 +1871,10 @@ pub fn friends_extras(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette) {
         });
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
-            styled_input(ui, &mut app.fav_name, 130.0, false, p);
-            styled_input(ui, &mut app.fav_host, 190.0, false, p);
-            styled_input(ui, &mut app.fav_port, 64.0, false, p);
+            styled_input(ui, &mut app.fav_name, 140.0, false, p);
+            styled_input(ui, &mut app.fav_host, 230.0, false, p);
             let mc = app.active_mc_version();
-            styled_input(ui, &mut app.fav_mc, 84.0, false, p);
+            styled_input(ui, &mut app.fav_mc, 94.0, false, p);
             let _ = mc;
             if action_button(
                 ui,
@@ -1453,7 +1889,12 @@ pub fn friends_extras(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette) {
             )
             .clicked()
             {
-                let port = app.fav_port.trim().parse::<u16>().unwrap_or(25565);
+                let (clean_host, port) = match app.fav_host.trim().rsplit_once(':') {
+                    Some((h, ps)) if !h.trim().is_empty() => {
+                        (h.trim().to_string(), ps.trim().parse::<u16>().unwrap_or(25565))
+                    }
+                    _ => (app.fav_host.trim().to_string(), 25565),
+                };
                 let mc_val = if app.fav_mc.trim().is_empty() {
                     app.active_mc_version()
                 } else {
@@ -1462,7 +1903,7 @@ pub fn friends_extras(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette) {
                 match servers::add_favorite(
                     &mut app.cfg,
                     &app.fav_name,
-                    &app.fav_host,
+                    &clean_host,
                     port,
                     &mc_val,
                 ) {
@@ -1479,7 +1920,7 @@ pub fn friends_extras(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette) {
             }
         });
         ui.label(
-            RichText::new("Название, адрес, порт, версия MC")
+            RichText::new("Название, адрес, версия MC")
                 .size(10.5)
                 .color(p.text_dim),
         );
@@ -1731,21 +2172,30 @@ pub fn friends_extras(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette) {
                         ui.set_width(ui.available_width());
                         ui.horizontal(|ui| {
                             ui.vertical(|ui| {
-                                ui.label(
-                                    RichText::new(format!(
-                                        "{} зовёт на {} ({}:{})",
-                                        inv.sender_username,
-                                        if inv.name.trim().is_empty() {
-                                            "сервер"
-                                        } else {
-                                            inv.name.trim()
-                                        },
-                                        inv.host,
-                                        inv.port
-                                    ))
-                                    .font(bold_font(12.2))
-                                    .color(p.text),
-                                );
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label(
+                                        RichText::new(&inv.sender_username)
+                                            .font(bold_font(12.2))
+                                            .color(p.text),
+                                    );
+                                    if inv.sender_is_owner || inv.sender_has_plus {
+                                        crate::ui::draw_plus_badge(ui);
+                                    }
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "зовёт на {} ({}:{})",
+                                            if inv.name.trim().is_empty() {
+                                                "сервер"
+                                            } else {
+                                                inv.name.trim()
+                                            },
+                                            inv.host,
+                                            inv.port
+                                        ))
+                                        .font(bold_font(12.2))
+                                        .color(p.text),
+                                    );
+                                });
                                 ui.label(
                                     RichText::new(format!("MC {}", inv.mc_version))
                                         .size(10.8)
@@ -1798,12 +2248,17 @@ pub fn friends_extras(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette) {
             for inv in &outgoing {
                 ui.horizontal(|ui| {
                     ui.label(
-                        RichText::new(format!(
-                            "Вы пригласили {} на {}:{}",
-                            inv.target_username, inv.host, inv.port
-                        ))
-                        .size(11.5)
-                        .color(p.text_muted),
+                        RichText::new(format!("Вы пригласили {}", inv.target_username))
+                            .size(11.5)
+                            .color(p.text_muted),
+                    );
+                    if inv.target_is_owner || inv.target_has_plus {
+                        crate::ui::draw_plus_badge(ui);
+                    }
+                    ui.label(
+                        RichText::new(format!("на {}:{}", inv.host, inv.port))
+                            .size(11.5)
+                            .color(p.text_muted),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if action_button(

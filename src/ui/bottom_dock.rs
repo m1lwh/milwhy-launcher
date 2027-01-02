@@ -50,11 +50,19 @@ pub fn show(app: &mut MilwhyApp, ctx: &egui::Context, p: &Palette, s: &Strings) 
                                 );
                                 ui.vertical(|ui| {
                                     ui.spacing_mut().item_spacing.y = 0.0;
-                                    ui.label(
-                                        egui::RichText::new(&acc.username)
-                                            .font(bold_font(12.5))
-                                            .color(p.text),
-                                    );
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 5.0;
+                                        ui.label(
+                                            egui::RichText::new(&acc.username)
+                                                .font(bold_font(12.5))
+                                                .color(p.text),
+                                        );
+                                        if acc.account_type == AccountType::Milwhy
+                                            && app.has_ai_chat_access()
+                                        {
+                                            crate::ui::draw_plus_badge(ui);
+                                        }
+                                    });
                                     ui.horizontal(|ui| {
                                         let (br, _) = ui.allocate_exact_size(
                                             Vec2::splat(13.0),

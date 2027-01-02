@@ -1,8 +1,10 @@
 pub mod accounts;
+pub mod ai_chat;
 pub mod bottom_dock;
 pub mod console;
 pub mod dev;
 pub mod extras;
+pub mod feed;
 pub mod friends;
 pub mod home;
 pub mod icons;
@@ -170,4 +172,47 @@ pub fn paint_build_icon(
         Stroke::new(1.0_f32, p.border_bright),
         egui::StrokeKind::Inside,
     );
+}
+
+pub fn draw_plus_badge(ui: &mut egui::Ui) {
+    let t = ui.input(|i| i.time) as f32;
+    let size = Vec2::new(42.0, 17.0);
+    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let cr = CornerRadius::same(5);
+    let phase = (t * 2.2).sin() * 0.5 + 0.5;
+    let left = Color32::from_rgb(
+        (28.0 + 34.0 * phase) as u8,
+        (165.0 + 55.0 * phase) as u8,
+        (242.0 + 13.0 * phase) as u8,
+    );
+    let mid = Color32::from_rgb(
+        (110.0 + 60.0 * (1.0 - phase)) as u8,
+        (218.0 + 32.0 * (1.0 - phase)) as u8,
+        255,
+    );
+    let right = Color32::from_rgb(
+        (56.0 + 48.0 * (1.0 - phase)) as u8,
+        (189.0 + 50.0 * phase) as u8,
+        255,
+    );
+    ui.painter().rect_filled(rect, cr, left);
+    let seg_w = rect.width() / 3.0;
+    ui.painter().rect_filled(
+        Rect::from_min_size(egui::Pos2::new(rect.left() + seg_w, rect.top()), Vec2::new(seg_w, rect.height())),
+        CornerRadius::ZERO,
+        mid,
+    );
+    ui.painter().rect_filled(
+        Rect::from_min_size(egui::Pos2::new(rect.left() + seg_w * 2.0, rect.top()), Vec2::new(seg_w, rect.height())),
+        cr,
+        right,
+    );
+    ui.painter().text(
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        "PLUS",
+        bold_font(9.5),
+        Color32::from_rgb(6, 24, 38),
+    );
+    ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
 }

@@ -28,7 +28,8 @@ use crate::core::milwhy_api::{
     ServerInvitesResponse, SyncState,
 };
 use crate::core::mod_health::{
-    self, ApplyUpdatesResult, AuditReport, CrashAnalysis, UpdateCheckReport,
+    self, ApplyUpdatesResult, AuditReport, BuildVersionMigrateReport, CrashAnalysis,
+    UpdateCheckReport,
 };
 use crate::core::modrinth::{
     fetch_project_icon_rgba, install_latest_compatible, search_projects, ModrinthProject,
@@ -43,17 +44,20 @@ use crate::core::mojang::{
     scan_installed_versions,
 };
 use crate::core::perf_check::{analyze_launch_config, PerfReport};
+use crate::core::perf_monitor::{
+    self, AiChatMessage, AiChatThread, MonitorAccess, MonitorReport, MonitorSample,
+};
 use crate::core::servers::{self, ServerStatus};
 use crate::core::skin_server;
 use crate::core::storage::{
     import_build_icon, import_custom_avatar, launcher_rss_mb, load_accounts, load_avatar_rgba,
-    load_config, load_profiles, pick_archive_file, pick_image_file, pick_texture_file,
-    save_accounts, save_config, save_profiles, total_system_ram_mb,
+    load_config, load_profiles, open_path_in_os, pick_archive_file, pick_image_file,
+    pick_texture_file, save_accounts, save_config, save_profiles, total_system_ram_mb,
 };
 use crate::i18n::tr;
 use crate::mascot::MascotController;
 use crate::models::account::{Account, AccountType, AccountsStore};
-use crate::models::config::{LauncherConfig, OnLaunchAction};
+use crate::models::config::{JvmPreset, LauncherConfig, OnLaunchAction};
 use crate::models::profile::{
     infer_mc_from_id, loader_to_slug, BuildFolder, BuildHistoryEntry, ProfileOverrides,
     ProfilesStore,
@@ -83,11 +87,45 @@ pub enum Page {
     Builds,
     Versions,
     Friends,
+    Feed,
     Accounts,
     Mods,
     Console,
     Settings,
+    AiChat,
     Dev,
+}
+
+impl Page {
+    pub fn slug(self) -> &'static str {
+        match self {
+            Page::Home => "home",
+            Page::Builds => "builds",
+            Page::Versions => "versions",
+            Page::Friends => "friends",
+            Page::Feed => "feed",
+            Page::Accounts => "accounts",
+            Page::Mods => "mods",
+            Page::Console => "console",
+            Page::Settings => "settings",
+            Page::AiChat => "ai_chat",
+            Page::Dev => "dev",
+        }
+    }
+
+    pub fn from_slug(s: &str) -> Self {
+        match s.trim().to_lowercase().as_str() {
+            "builds" => Page::Builds,
+            "versions" => Page::Versions,
+            "friends" => Page::Friends,
+            "feed" => Page::Feed,
+            "accounts" => Page::Accounts,
+            "console" => Page::Console,
+            "settings" => Page::Settings,
+            "ai_chat" => Page::AiChat,
+            _ => Page::Home,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,6 +145,49 @@ pub enum ModsTab {
     CurseForge,
     Files,
     Settings,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FeedTab {
+    Builds,
+    Activity,
+    Messages,
+    Themes,
+    Profiles,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ThemePublishDraft {
+    pub open: bool,
+    pub name: String,
+    pub description: String,
+    pub busy: bool,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ShowcasePublishDraft {
+    pub open: bool,
+    pub source_build_id: String,
+    pub name: String,
+    pub summary: String,
+    pub description: String,
+    pub avatar_path: Option<PathBuf>,
+    pub banner_path: Option<PathBuf>,
+    pub gallery_paths: Vec<PathBuf>,
+    pub missing_mods: Vec<String>,
+    pub error: Option<String>,
+    pub busy: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ShowcaseEditDraft {
+    pub open: bool,
+    pub code: String,
+    pub name: String,
+    pub summary: String,
+    pub description: String,
+    pub busy: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -151,6 +232,7 @@ pub enum BgEvent {
     JavaPathPicked(Option<std::path::PathBuf>),
     SkinLoaded(String, usize, usize, Vec<u8>),
     RemoteAvatarLoaded(String, usize, usize, Vec<u8>),
+    RemoteCoverLoaded(String, usize, usize, Vec<u8>),
     AvatarImported(
         String,
         String,
@@ -185,6 +267,9 @@ pub enum BgEvent {
     ModAuditDone(Result<AuditReport, String>),
     ModUpdatesChecked(Result<UpdateCheckReport, String>),
     ModUpdatesApplied(Result<ApplyUpdatesResult, String>),
+    BuildVersionMigrated(Result<BuildVersionMigrateReport, String>),
+    MonitorAiDone(Result<milwhy_api::MonitorAiResponse, String>),
+    AiChatReplied(String, Result<milwhy_api::AiChatReply, String>),
     ModDepsDone(Result<(usize, Vec<String>), String>),
     CrashAnalyzed(CrashAnalysis),
     SafeModeDone(Result<String, String>),
@@ -192,6 +277,41 @@ pub enum BgEvent {
     InvitesLoaded(Result<ServerInvitesResponse, String>),
     InviteActionDone(Result<String, String>),
     AchievementsLoaded(Result<AchievementsResponse, String>),
+    FeedProfileLoaded(
+        String,
+        Result<(milwhy_api::PublicProfile, Option<AchievementsResponse>), String>,
+    ),
+    ShowcaseListLoaded(Result<Vec<milwhy_api::ShowcaseBuild>, String>),
+    ShowcaseQuotaLoaded(Result<milwhy_api::ShowcaseQuota, String>),
+    ShowcaseDetailLoaded(Result<milwhy_api::ShowcaseBuild, String>),
+    ShowcasePublished(Result<milwhy_api::ShowcaseBuild, (Vec<String>, String)>),
+    ShowcaseUpdated(Result<milwhy_api::ShowcaseBuild, String>),
+    ShowcaseDeleted(String, Result<(), String>),
+    ShowcaseLikeToggled(String, Result<milwhy_api::LikeToggleResp, String>),
+    ShowcaseCommentsUpdated(String, Result<Vec<milwhy_api::ShowcaseComment>, String>),
+    ShowcaseFollowToggled(String, Result<milwhy_api::FollowToggleResp, String>),
+    ShowcaseImageLoaded(String, usize, usize, Vec<u8>),
+    CoopRoomsLoaded(Result<milwhy_api::CoopRoomsResponse, String>),
+    CoopRoomCreated(Result<milwhy_api::CoopCreateResp, String>),
+    CoopRoomUpdated(Result<milwhy_api::CoopRoom, String>),
+    CoopRoomClosed(String, Result<milwhy_api::CoopQuota, String>),
+    CoopJoinResolved(Result<milwhy_api::CoopJoinTarget, String>),
+    E4mcInstalled(Result<String, String>),
+    ActivityFeedLoaded(Result<milwhy_api::ActivityFeedResp, String>),
+    DmConvsLoaded(Result<milwhy_api::DmConversationsResp, String>),
+    DmThreadLoaded(String, Result<milwhy_api::DmThreadResp, String>),
+    DmDeleted(String, Result<(), String>),
+    LobbiesLoaded(Result<Vec<milwhy_api::GameLobby>, String>),
+    LobbyUpdated(Result<milwhy_api::GameLobby, String>),
+    LobbyRemoved(i64, Result<(), String>),
+    ThemesLoaded(Result<Vec<milwhy_api::CommunityTheme>, String>),
+    ThemeQuotaLoaded(Result<milwhy_api::ThemeQuota, String>),
+    ThemeDetailLoaded(Result<milwhy_api::CommunityTheme, String>),
+    ThemePublished(Result<milwhy_api::CommunityTheme, String>),
+    ThemeDeleted(i64, Result<(), String>),
+    ThemeInstalled(Result<milwhy_api::ThemeInstallResp, String>),
+    ThemeRated(i64, Result<milwhy_api::ThemeRateResp, String>),
+    ThemeCommentsUpdated(i64, Result<Vec<milwhy_api::ThemeComment>, String>),
     PlaytimeSynced(Result<AchievementsResponse, String>),
     SyncPulled(Result<SyncState, String>),
     SyncPushed(Result<SyncState, String>),
@@ -289,6 +409,24 @@ pub struct MilwhyApp {
     pub edit_jvm_args: String,
     pub edit_game_args: String,
     pub edit_game_dir: String,
+    pub edit_mc_version: String,
+    pub migrate_busy: bool,
+    pub migrate_report: Option<BuildVersionMigrateReport>,
+    pub skin_panel_open: bool,
+    pub monitor_pending_launch: bool,
+    pub monitor_session_active: bool,
+    pub monitor_session_started_at: Option<Instant>,
+    pub monitor_last_sample: Option<Instant>,
+    pub monitor_prev_ticks: Option<(u64, u64)>,
+    pub monitor_samples: Vec<MonitorSample>,
+    pub monitor_last_fps: Option<f32>,
+    pub monitor_lag_warnings: usize,
+    pub monitor_logs: Vec<String>,
+    pub monitor_report: Option<MonitorReport>,
+    pub ai_chats: Vec<AiChatThread>,
+    pub ai_active_chat_id: Option<String>,
+    pub ai_chat_input: String,
+    pub ai_chat_busy: bool,
 
     pub mods_tab: ModsTab,
     pub mods_list: Vec<ModItem>,
@@ -392,6 +530,80 @@ pub struct MilwhyApp {
     pub invites_busy: bool,
     pub achievements: Option<AchievementsResponse>,
     pub achievements_busy: bool,
+    pub feed_target: String,
+    pub feed_search_input: String,
+    pub feed_profile: Option<milwhy_api::PublicProfile>,
+    pub feed_achievements: Option<AchievementsResponse>,
+    pub feed_busy: bool,
+    pub feed_error: Option<String>,
+    pub cover_textures: HashMap<String, TextureHandle>,
+    requested_remote_media: HashMap<String, bool>,
+    pub feed_tab: FeedTab,
+    pub showcase_sort: String,
+    pub showcase_search: String,
+    pub showcase_list: Vec<milwhy_api::ShowcaseBuild>,
+    pub showcase_busy: bool,
+    pub showcase_error: Option<String>,
+    pub showcase_quota: Option<milwhy_api::ShowcaseQuota>,
+    pub showcase_detail: Option<milwhy_api::ShowcaseBuild>,
+    pub showcase_detail_busy: bool,
+    pub showcase_comment_input: String,
+    pub showcase_comment_busy: bool,
+    pub showcase_comment_error: Option<String>,
+    pub showcase_publish: ShowcasePublishDraft,
+    pub showcase_edit: ShowcaseEditDraft,
+    pub showcase_textures: HashMap<String, TextureHandle>,
+    pub showcase_install_code: String,
+    pub showcase_confirm_delete: Option<String>,
+    pub coop_quota: Option<milwhy_api::CoopQuota>,
+    pub coop_my_rooms: Vec<milwhy_api::CoopRoom>,
+    pub coop_friend_rooms: Vec<milwhy_api::CoopRoom>,
+    pub coop_busy: bool,
+    pub coop_install_busy: bool,
+    pub coop_build_id: String,
+    pub coop_friends_only: bool,
+    pub coop_join_code: String,
+    pub coop_addr_inputs: HashMap<String, String>,
+    pub coop_last_poll: Option<Instant>,
+    pub notif_friends_seeded: bool,
+    pub notif_invites_seeded: bool,
+    pub notif_coop_seeded: bool,
+    pub seen_friends_in_game: std::collections::HashSet<String>,
+    pub seen_invite_ids: std::collections::HashSet<i64>,
+    pub seen_coop_codes: std::collections::HashSet<String>,
+    pub activity_items: Vec<milwhy_api::ActivityItem>,
+    pub activity_friends_count: usize,
+    pub activity_filter: String,
+    pub activity_busy: bool,
+    pub activity_error: Option<String>,
+    pub activity_loaded_once: bool,
+    pub dm_conversations: Vec<milwhy_api::DmConversation>,
+    pub dm_unread_total: usize,
+    pub dm_active_peer: String,
+    pub dm_messages: Vec<milwhy_api::DmMessage>,
+    pub dm_input: String,
+    pub dm_busy: bool,
+    pub dm_send_busy: bool,
+    pub dm_last_poll: Option<Instant>,
+    pub lobbies: Vec<milwhy_api::GameLobby>,
+    pub lobbies_busy: bool,
+    pub lobbies_last_poll: Option<Instant>,
+    pub lobby_new_name: String,
+    pub lobby_invite_inputs: HashMap<i64, String>,
+    pub lobby_srv_name_inputs: HashMap<i64, String>,
+    pub lobby_srv_host_inputs: HashMap<i64, String>,
+    pub themes_list: Vec<milwhy_api::CommunityTheme>,
+    pub themes_sort: String,
+    pub themes_search: String,
+    pub themes_busy: bool,
+    pub themes_error: Option<String>,
+    pub themes_quota: Option<milwhy_api::ThemeQuota>,
+    pub theme_detail: Option<milwhy_api::CommunityTheme>,
+    pub theme_comment_input: String,
+    pub theme_comment_busy: bool,
+    pub theme_comment_error: Option<String>,
+    pub theme_publish: ThemePublishDraft,
+    pub tray: Option<crate::core::tray::TrayHandle>,
     pub sync_busy: bool,
     pub sync_status: Option<String>,
     pub opt_status: Option<String>,
@@ -440,13 +652,404 @@ impl MilwhyApp {
     /// The hidden DEV section is available only for the launcher owner's
     /// Milwhy account (`m1lwh`), never for Ely.by / offline / other accounts.
     pub fn is_dev_owner(&self) -> bool {
-        self.accounts
-            .selected()
-            .map(|a| {
-                a.account_type == crate::models::account::AccountType::Milwhy
-                    && a.username.eq_ignore_ascii_case("m1lwh")
-            })
+        if self.milwhy_access_token.is_none() {
+            return false;
+        }
+        self.milwhy_user
+            .as_ref()
+            .map(|u| u.is_owner)
             .unwrap_or(false)
+    }
+
+    pub fn monitor_access_state(&self) -> MonitorAccess {
+        if self.milwhy_access_token.is_some() {
+            if let Some(ref u) = self.milwhy_user {
+                if u.is_owner {
+                    return MonitorAccess::Owner;
+                }
+                if u.has_plus {
+                    return MonitorAccess::Plus;
+                }
+                if !u.monitor_trial_used {
+                    return MonitorAccess::TrialAvailable;
+                }
+            }
+        }
+        MonitorAccess::Locked
+    }
+
+    pub fn has_ai_chat_access(&self) -> bool {
+        matches!(
+            self.monitor_access_state(),
+            MonitorAccess::Owner | MonitorAccess::Plus
+        )
+    }
+
+    pub fn delete_ai_chat(&mut self, id: &str) {
+        self.ai_chats.retain(|c| c.id != id);
+        if self.ai_active_chat_id.as_deref() == Some(id) {
+            self.ai_active_chat_id = self.ai_chats.first().map(|c| c.id.clone());
+        }
+        perf_monitor::save_ai_chats(&self.ai_chats);
+    }
+
+    pub fn send_ai_chat(&mut self, message: String) {
+        if self.ai_chat_busy || !self.has_ai_chat_access() {
+            return;
+        }
+        let msg = message.trim().to_string();
+        if msg.is_empty() {
+            return;
+        }
+        self.ai_chat_input.clear();
+        let chat_id = if let Some(id) = self.ai_active_chat_id.clone() {
+            id
+        } else {
+            let short_title: String = msg.chars().take(36).collect();
+            let id = format!("chat_{}", unix_now_secs());
+            let th = AiChatThread {
+                id: id.clone(),
+                title: if short_title.is_empty() {
+                    "Новый чат".to_string()
+                } else {
+                    short_title
+                },
+                kind: "chat".to_string(),
+                build_id: self.cfg.selected_version.clone().unwrap_or_default(),
+                mc_version: self.active_mc_version(),
+                created_at: unix_now_secs(),
+                messages: Vec::new(),
+                actions: Vec::new(),
+            };
+            self.ai_chats.insert(0, th);
+            self.ai_active_chat_id = Some(id.clone());
+            id
+        };
+
+        let (history, context) = if let Some(th) = self.ai_chats.iter_mut().find(|c| c.id == chat_id)
+        {
+            let ctx_text = if th.kind == "monitor" {
+                th.messages
+                    .first()
+                    .map(|m| m.text.clone())
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            };
+            let hist: Vec<(String, String)> = th
+                .messages
+                .iter()
+                .rev()
+                .take(12)
+                .rev()
+                .map(|m| (m.role.clone(), m.text.clone()))
+                .collect();
+            th.messages.push(AiChatMessage {
+                role: "user".to_string(),
+                text: msg.clone(),
+            });
+            (hist, ctx_text)
+        } else {
+            (Vec::new(), String::new())
+        };
+
+        perf_monitor::save_ai_chats(&self.ai_chats);
+        self.ai_chat_busy = true;
+        let tx = self.tx.clone();
+        let cid = chat_id.clone();
+        thread::spawn(move || {
+            let res = milwhy_api::send_ai_chat_message(
+                milwhy_api::MILWHY_API_URL,
+                &msg,
+                &context,
+                &history,
+            );
+            let _ = tx.send(BgEvent::AiChatReplied(cid, res));
+        });
+    }
+
+    pub fn start_launch_with_monitor(&mut self) {
+        let access = self.monitor_access_state();
+        if !access.can_use() {
+            if self.milwhy_access_token.is_none() {
+                self.toast(
+                    "Войдите в аккаунт Milwhy для использования мониторинга",
+                    ToastKind::Info,
+                );
+                self.page = Page::Accounts;
+            } else {
+                crate::core::ely::open_browser_url("https://milwhy.lol/");
+            }
+            return;
+        }
+            if self.running_child.is_some() {
+                self.toast("Игра уже запущена", ToastKind::Info);
+                return;
+            }
+            self.monitor_pending_launch = true;
+            self.start_install_or_launch(true);
+    }
+
+    fn finish_monitor_session(&mut self, build_id: String) {
+        self.monitor_session_active = false;
+        let duration_secs = self
+            .monitor_session_started_at
+            .take()
+            .map(|t| t.elapsed().as_secs())
+            .unwrap_or(0);
+        let samples = std::mem::take(&mut self.monitor_samples);
+        let logs = std::mem::take(&mut self.monitor_logs);
+        let lag_warnings = self.monitor_lag_warnings;
+        self.monitor_lag_warnings = 0;
+        self.monitor_last_fps = None;
+        self.monitor_prev_ticks = None;
+        self.monitor_last_sample = None;
+
+        let mc_version = self
+            .profile_for(&build_id)
+            .map(|o| o.infer_mc_version())
+            .unwrap_or_else(|| infer_mc_from_id(&build_id));
+
+        let current_java = self
+            .profile_for(&build_id)
+            .and_then(|o| o.custom_java_path.clone())
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| self.cfg.java_mode.clone());
+        let current_ram_mb = self
+            .profile_for(&build_id)
+            .and_then(|o| o.custom_memory_mb)
+            .unwrap_or(self.cfg.memory_mb);
+        let current_jvm_preset = match self.cfg.jvm_preset {
+            JvmPreset::Off => "off",
+            JvmPreset::DefaultG1 => "default",
+            JvmPreset::Aikar => "aikar",
+            JvmPreset::GenerationalZgc => "zgc",
+            JvmPreset::Custom => "custom",
+        }
+        .to_string();
+        let inst_dir = self
+            .profile_for(&build_id)
+            .and_then(|o| o.custom_game_dir.as_deref())
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| std::path::PathBuf::from(s.trim()))
+            .unwrap_or_else(|| self.cfg.instance_dir(&build_id));
+        let installed_mods: Vec<String> = scan_mods(&inst_dir)
+            .into_iter()
+            .filter(|m| m.enabled)
+            .map(|m| m.filename)
+            .take(120)
+            .collect();
+
+        let report = perf_monitor::build_report_skeleton(
+            build_id.clone(),
+            mc_version.clone(),
+            duration_secs,
+            samples,
+            lag_warnings,
+        );
+        let avg_cpu = report.avg_cpu;
+        let peak_cpu = report.peak_cpu;
+        let avg_ram = report.avg_ram_mb;
+        let peak_ram = report.peak_ram_mb;
+        let avg_fps = report.avg_fps;
+        let min_fps = report.min_fps;
+        self.monitor_report = Some(report);
+
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res = perf_monitor::analyze_logs_via_backend(
+                &build_id,
+                &mc_version,
+                duration_secs,
+                avg_cpu,
+                peak_cpu,
+                avg_ram,
+                peak_ram,
+                avg_fps,
+                min_fps,
+                lag_warnings,
+                &logs,
+                &current_java,
+                current_ram_mb,
+                &current_jvm_preset,
+                &installed_mods,
+            );
+            let _ = tx.send(BgEvent::MonitorAiDone(res));
+        });
+    }
+
+    pub fn apply_monitor_action(&mut self, action: &milwhy_api::MonitorAction, build_id: &str) {
+        let target_build = if !build_id.trim().is_empty() {
+            build_id.to_string()
+        } else {
+            self.cfg.selected_version.clone().unwrap_or_default()
+        };
+        let inst_dir = if !target_build.is_empty() {
+            self.profile_for(&target_build)
+                .and_then(|o| o.custom_game_dir.as_deref())
+                .filter(|s| !s.trim().is_empty())
+                .map(|s| std::path::PathBuf::from(s.trim()))
+                .unwrap_or_else(|| self.cfg.instance_dir(&target_build))
+        } else {
+            self.active_instance_dir()
+        };
+
+        match action.kind.as_str() {
+            "disable_mod" => {
+                let file_name = action.target.trim();
+                if file_name.is_empty() {
+                    self.toast("Не указан файл мода", ToastKind::Error);
+                    return;
+                }
+                match mod_health::disable_culprit_mod(&inst_dir, file_name) {
+                    Ok(()) => {
+                        self.refresh_mods_cache();
+                        self.toast(format!("Мод отключён: {}", file_name), ToastKind::Success);
+                    }
+                    Err(e) => self.toast(e, ToastKind::Error),
+                }
+            }
+            "set_java" => {
+                let t = action.target.trim();
+                if t == "auto" {
+                    if !target_build.is_empty() {
+                        if let Some(ov) = self.profiles.profiles.get_mut(&target_build) {
+                            ov.custom_java_path = None;
+                            self.save_profiles();
+                        }
+                    }
+                    self.cfg.java_mode = "auto".to_string();
+                    self.save_cfg();
+                    self.toast("Выбран автоподбор Java", ToastKind::Success);
+                } else if let Ok(major) = t.parse::<u32>() {
+                    if let Some(found) = self
+                        .java_installs
+                        .iter()
+                        .find(|j| j.major == major)
+                        .cloned()
+                    {
+                        let p_str = found.path.to_string_lossy().to_string();
+                        if !target_build.is_empty() {
+                            let entry = self
+                                .profiles
+                                .profiles
+                                .entry(target_build.clone())
+                                .or_insert_with(|| {
+                                    ProfileOverrides::new(
+                                        target_build.clone(),
+                                        infer_mc_from_id(&target_build),
+                                        ModLoader::detect(&target_build),
+                                    )
+                                });
+                            entry.custom_java_path = Some(p_str.clone());
+                            self.save_profiles();
+                        }
+                        self.cfg.java_mode = p_str;
+                        self.save_cfg();
+                        self.toast(format!("Включена Java {}", major), ToastKind::Success);
+                    } else {
+                        self.start_java_download(major);
+                        self.toast(
+                            format!("Java {} не найдена - началась загрузка", major),
+                            ToastKind::Info,
+                        );
+                    }
+                } else {
+                    self.toast("Неподдерживаемая версия Java", ToastKind::Error);
+                }
+            }
+            "set_memory" => {
+                if let Ok(mb) = action.target.trim().parse::<u32>() {
+                    let clamped = mb.clamp(1024, self.total_ram_mb.max(4096).min(16384));
+                    if !target_build.is_empty() {
+                        let entry = self
+                            .profiles
+                            .profiles
+                            .entry(target_build.clone())
+                            .or_insert_with(|| {
+                                ProfileOverrides::new(
+                                    target_build.clone(),
+                                    infer_mc_from_id(&target_build),
+                                    ModLoader::detect(&target_build),
+                                )
+                            });
+                        entry.custom_memory_mb = Some(clamped);
+                        self.save_profiles();
+                    }
+                    self.cfg.memory_mb = clamped;
+                    self.save_cfg();
+                    self.toast(format!("Память обновлена: {} MB", clamped), ToastKind::Success);
+                }
+            }
+            "set_jvm_preset" => {
+                self.cfg.jvm_preset = match action.target.trim() {
+                    "aikar" => JvmPreset::Aikar,
+                    "zgc" => JvmPreset::GenerationalZgc,
+                    "off" => JvmPreset::Off,
+                    _ => JvmPreset::DefaultG1,
+                };
+                self.save_cfg();
+                self.toast("Пресет JVM обновлён", ToastKind::Success);
+            }
+            "fix_conflicts" => {
+                if !target_build.is_empty() {
+                    self.open_build(&target_build, ModsTab::Installed);
+                }
+                self.start_mod_audit();
+                self.start_install_missing_deps();
+                self.monitor_report = None;
+                self.toast("Проверка конфликтов и установка зависимостей запущены", ToastKind::Info);
+            }
+            "audit_mods" => {
+                if !target_build.is_empty() {
+                    self.open_build(&target_build, ModsTab::Installed);
+                }
+                self.start_mod_audit();
+                self.monitor_report = None;
+            }
+            "safe_mode" => {
+                if !target_build.is_empty() {
+                    self.cfg.selected_version = Some(target_build);
+                    self.save_cfg();
+                }
+                self.monitor_report = None;
+                self.start_safe_mode(true);
+            }
+            "analyze_crash" => {
+                if !target_build.is_empty() {
+                    self.open_build(&target_build, ModsTab::Installed);
+                }
+                self.start_analyze_crash();
+                self.monitor_report = None;
+            }
+            "enable_gamemode" => {
+                let on = action.target.trim() == "true";
+                self.cfg.use_gamemode = on;
+                self.save_cfg();
+                self.toast(
+                    if on {
+                        "Linux GameMode включён"
+                    } else {
+                        "Linux GameMode выключен"
+                    },
+                    ToastKind::Success,
+                );
+            }
+            "change_build_version" => {
+                if !target_build.is_empty() {
+                    self.open_build(&target_build, ModsTab::Settings);
+                }
+                self.monitor_report = None;
+            }
+            "open_mods_folder" => {
+                let mods_dir = inst_dir.join("mods");
+                let _ = std::fs::create_dir_all(&mods_dir);
+                open_path_in_os(&mods_dir);
+            }
+            _ => {
+                self.toast("Неизвестное действие от ИИ", ToastKind::Info);
+            }
+        }
     }
 
     pub fn rebuild_theme_textures(&mut self, ctx: &egui::Context, p: &Palette) {
@@ -593,6 +1196,24 @@ impl MilwhyApp {
             edit_jvm_args: String::new(),
             edit_game_args: String::new(),
             edit_game_dir: String::new(),
+            edit_mc_version: String::new(),
+            migrate_busy: false,
+            migrate_report: None,
+            skin_panel_open: false,
+            monitor_pending_launch: false,
+            monitor_session_active: false,
+            monitor_session_started_at: None,
+            monitor_last_sample: None,
+            monitor_prev_ticks: None,
+            monitor_samples: Vec::new(),
+            monitor_last_fps: None,
+            monitor_lag_warnings: 0,
+            monitor_logs: Vec::new(),
+            monitor_report: None,
+            ai_chats: perf_monitor::load_ai_chats(),
+            ai_active_chat_id: None,
+            ai_chat_input: String::new(),
+            ai_chat_busy: false,
             mods_tab: ModsTab::Installed,
             mods_list: Vec::new(),
             installed_projects: HashMap::new(),
@@ -685,6 +1306,80 @@ impl MilwhyApp {
             invites_busy: false,
             achievements: None,
             achievements_busy: false,
+            feed_target: String::new(),
+            feed_search_input: String::new(),
+            feed_profile: None,
+            feed_achievements: None,
+            feed_busy: false,
+            feed_error: None,
+            cover_textures: HashMap::new(),
+            requested_remote_media: HashMap::new(),
+            feed_tab: FeedTab::Builds,
+            showcase_sort: "popular".to_string(),
+            showcase_search: String::new(),
+            showcase_list: Vec::new(),
+            showcase_busy: false,
+            showcase_error: None,
+            showcase_quota: None,
+            showcase_detail: None,
+            showcase_detail_busy: false,
+            showcase_comment_input: String::new(),
+            showcase_comment_busy: false,
+            showcase_comment_error: None,
+            showcase_publish: ShowcasePublishDraft::default(),
+            showcase_edit: ShowcaseEditDraft::default(),
+            showcase_textures: HashMap::new(),
+            showcase_install_code: String::new(),
+            showcase_confirm_delete: None,
+            coop_quota: None,
+            coop_my_rooms: Vec::new(),
+            coop_friend_rooms: Vec::new(),
+            coop_busy: false,
+            coop_install_busy: false,
+            coop_build_id: String::new(),
+            coop_friends_only: true,
+            coop_join_code: String::new(),
+            coop_addr_inputs: HashMap::new(),
+            coop_last_poll: None,
+            notif_friends_seeded: false,
+            notif_invites_seeded: false,
+            notif_coop_seeded: false,
+            seen_friends_in_game: std::collections::HashSet::new(),
+            seen_invite_ids: std::collections::HashSet::new(),
+            seen_coop_codes: std::collections::HashSet::new(),
+            activity_items: Vec::new(),
+            activity_friends_count: 0,
+            activity_filter: "all".to_string(),
+            activity_busy: false,
+            activity_error: None,
+            activity_loaded_once: false,
+            dm_conversations: Vec::new(),
+            dm_unread_total: 0,
+            dm_active_peer: String::new(),
+            dm_messages: Vec::new(),
+            dm_input: String::new(),
+            dm_busy: false,
+            dm_send_busy: false,
+            dm_last_poll: None,
+            lobbies: Vec::new(),
+            lobbies_busy: false,
+            lobbies_last_poll: None,
+            lobby_new_name: String::new(),
+            lobby_invite_inputs: HashMap::new(),
+            lobby_srv_name_inputs: HashMap::new(),
+            lobby_srv_host_inputs: HashMap::new(),
+            themes_list: Vec::new(),
+            themes_sort: "rating".to_string(),
+            themes_search: String::new(),
+            themes_busy: false,
+            themes_error: None,
+            themes_quota: None,
+            theme_detail: None,
+            theme_comment_input: String::new(),
+            theme_comment_busy: false,
+            theme_comment_error: None,
+            theme_publish: ThemePublishDraft::default(),
+            tray: None,
             sync_busy: false,
             sync_status: None,
             opt_status: None,
@@ -698,6 +1393,30 @@ impl MilwhyApp {
             } else if let Some(first) = app.versions.first() {
                 app.cfg.selected_version = Some(first.id.clone());
             }
+        }
+
+        // Apply configured startup page (default: Home)
+        let desired = Page::from_slug(&app.cfg.startup_page);
+        let is_hidden = app
+            .cfg
+            .hidden_pages
+            .iter()
+            .any(|s| s.eq_ignore_ascii_case(desired.slug()));
+        if !is_hidden && desired != Page::Dev && desired != Page::AiChat {
+            app.page = desired;
+        } else {
+            app.page = Page::Home;
+        }
+
+        if app.cfg.tray_enabled {
+            let init_tray = crate::core::tray::TrayState {
+                quick_launch_label: app.cfg.selected_version.clone().unwrap_or_default(),
+                download_status: "нет".to_string(),
+                notifications_enabled: app.any_notif_enabled(),
+                unread_dm_count: 0,
+                can_launch: app.cfg.selected_version.is_some(),
+            };
+            app.tray = Some(crate::core::tray::TrayHandle::spawn(init_tray));
         }
 
         app.push_log(format!(
@@ -1125,6 +1844,7 @@ impl MilwhyApp {
         self.edit_jvm_args = ov.custom_jvm_args.clone().unwrap_or_default();
         self.edit_game_args = ov.custom_game_args.clone().unwrap_or_default();
         self.edit_game_dir = ov.custom_game_dir.clone().unwrap_or_default();
+        self.edit_mc_version = ov.infer_mc_version();
         self.edit_draft = Some(ov);
         let effective_loader = self
             .profiles
@@ -2909,6 +3629,113 @@ impl MilwhyApp {
         });
     }
 
+    pub fn start_migrate_build_version(
+        &mut self,
+        build_id: String,
+        target_mc: String,
+        update_mods: bool,
+    ) {
+        if self.migrate_busy || self.mods_tool_busy {
+            return;
+        }
+        let target_mc = target_mc.trim().to_string();
+        if target_mc.is_empty() {
+            self.toast("Выберите версию Minecraft", ToastKind::Error);
+            return;
+        }
+        let from_mc = self
+            .profile_for(&build_id)
+            .map(|o| o.infer_mc_version())
+            .unwrap_or_else(|| infer_mc_from_id(&build_id));
+        let loader = self
+            .profile_for(&build_id)
+            .map(|o| o.loader())
+            .unwrap_or_else(|| ModLoader::detect(&build_id));
+        let game_dir = self.cfg.game_dir_path();
+        let instance_dir = self
+            .profile_for(&build_id)
+            .and_then(|ov| ov.custom_game_dir.as_deref())
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| std::path::PathBuf::from(s.trim()))
+            .unwrap_or_else(|| self.cfg.instance_dir(&build_id));
+        let manifest = self.manifest.clone();
+        let java_bin = self
+            .java_installs
+            .first()
+            .map(|j| j.path.clone())
+            .unwrap_or_else(|| std::path::PathBuf::from("java"));
+        let keep_snap = self.cfg.backup_keep.max(3) as usize;
+
+        self.migrate_busy = true;
+        self.mods_tool_busy = true;
+        self.task_busy = true;
+        self.task_label = if update_mods {
+            format!("Обновление сборки и модов под {}...", target_mc)
+        } else {
+            format!("Смена версии сборки на {}...", target_mc)
+        };
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let progress_tx = tx.clone();
+            let progress = |done: usize, total: usize, label: String| {
+                let _ = progress_tx.send(BgEvent::OpProgress(format!(
+                    "Обновление модов {}/{}: {}",
+                    done, total, label
+                )));
+            };
+            let res = (|| -> Result<BuildVersionMigrateReport, String> {
+                let mut snapshot_created = false;
+                if update_mods && instance_dir.join("mods").is_dir() {
+                    if builds::create_snapshot(&instance_dir, &build_id).is_ok() {
+                        builds::prune_snapshots_in(
+                            &builds::history_root(),
+                            &build_id,
+                            keep_snap,
+                        );
+                        snapshot_created = true;
+                    }
+                }
+                let _ = tx.send(BgEvent::OpProgress(format!(
+                    "Обновление профиля загрузчика под {}...",
+                    target_mc
+                )));
+                builds::create_loader_profile(
+                    &game_dir,
+                    &build_id,
+                    &target_mc,
+                    loader,
+                    "",
+                    &java_bin,
+                    manifest.as_ref(),
+                )?;
+                let report = if update_mods && loader != ModLoader::Vanilla {
+                    mod_health::migrate_mods_to_version(
+                        &instance_dir,
+                        &build_id,
+                        &from_mc,
+                        &target_mc,
+                        loader,
+                        snapshot_created,
+                        &progress,
+                    )
+                } else {
+                    BuildVersionMigrateReport {
+                        build_id: build_id.clone(),
+                        from_mc,
+                        to_mc: target_mc,
+                        loader: builds::loader_id(loader).to_string(),
+                        updated: Vec::new(),
+                        missing: Vec::new(),
+                        untracked: Vec::new(),
+                        snapshot_created,
+                    }
+                };
+                Ok(report)
+            })();
+            let _ = tx.send(BgEvent::BuildVersionMigrated(res));
+        });
+    }
+
     pub fn start_analyze_crash(&mut self) {
         let dir = self.active_instance_dir();
         let analysis = mod_health::analyze_crash(&dir);
@@ -2996,6 +3823,902 @@ impl MilwhyApp {
             let res = milwhy_api::delete_server_invite(&api, invite_id)
                 .map(|_| "Приглашение удалено".to_string());
             let _ = tx.send(BgEvent::InviteActionDone(res));
+        });
+    }
+
+    pub fn request_remote_avatar_url(&mut self, username: &str, url: Option<&str>) {
+        let Some(url) = url.filter(|u| u.starts_with("https://")) else {
+            return;
+        };
+        let cache_key = format!("av:{}", url);
+        if self.requested_remote_media.contains_key(&cache_key) {
+            return;
+        }
+        self.requested_remote_media.insert(cache_key, true);
+        let name = username.to_string();
+        let url = url.to_string();
+        let api_url = milwhy_api::MILWHY_API_URL.to_string();
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let result = milwhy_api::fetch_profile_image(&api_url, &url)
+                .ok()
+                .and_then(|bytes| image::load_from_memory(&bytes).ok())
+                .map(|image| image.to_rgba8())
+                .and_then(|image| {
+                    let (width, height) = image.dimensions();
+                    (width > 0 && height > 0 && width <= 2048 && height <= 2048)
+                        .then(|| (width as usize, height as usize, image.into_raw()))
+                });
+            if let Some((width, height, rgba)) = result {
+                let _ = tx.send(BgEvent::RemoteAvatarLoaded(name, width, height, rgba));
+            }
+        });
+    }
+
+    pub fn request_remote_cover_url(&mut self, username: &str, url: Option<&str>) {
+        let Some(url) = url.filter(|u| u.starts_with("https://")) else {
+            return;
+        };
+        let cache_key = format!("cov:{}", url);
+        if self.requested_remote_media.contains_key(&cache_key) {
+            return;
+        }
+        self.requested_remote_media.insert(cache_key, true);
+        let name = username.to_string();
+        let url = url.to_string();
+        let api_url = milwhy_api::MILWHY_API_URL.to_string();
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let result = milwhy_api::fetch_profile_image(&api_url, &url)
+                .ok()
+                .and_then(|bytes| image::load_from_memory(&bytes).ok())
+                .map(|image| image.to_rgba8())
+                .and_then(|image| {
+                    let (width, height) = image.dimensions();
+                    (width > 0 && height > 0 && width <= 4096 && height <= 4096)
+                        .then(|| (width as usize, height as usize, image.into_raw()))
+                });
+            if let Some((width, height, rgba)) = result {
+                let _ = tx.send(BgEvent::RemoteCoverLoaded(name, width, height, rgba));
+            }
+        });
+    }
+
+    pub fn open_feed_profile(&mut self, username: String) {
+        let clean = username.trim().to_string();
+        if clean.is_empty() {
+            return;
+        }
+        self.page = Page::Feed;
+        self.feed_tab = FeedTab::Profiles;
+        self.feed_target = clean;
+        self.feed_error = None;
+        self.load_feed_profile();
+    }
+
+    pub fn request_showcase_image(&mut self, url: Option<&str>) {
+        let Some(url) = url.filter(|u| u.starts_with("https://")) else {
+            return;
+        };
+        if self.showcase_textures.contains_key(url)
+            || self.requested_remote_media.contains_key(&format!("sc:{}", url))
+        {
+            return;
+        }
+        self.requested_remote_media
+            .insert(format!("sc:{}", url), true);
+        let key = url.to_string();
+        let api_url = milwhy_api::MILWHY_API_URL.to_string();
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let result = milwhy_api::fetch_profile_image(&api_url, &key)
+                .ok()
+                .and_then(|bytes| image::load_from_memory(&bytes).ok())
+                .map(|image| image.to_rgba8())
+                .and_then(|image| {
+                    let (w, h) = image.dimensions();
+                    (w > 0 && h > 0 && w <= 2048 && h <= 2048)
+                        .then(|| (w as usize, h as usize, image.into_raw()))
+                });
+            if let Some((w, h, rgba)) = result {
+                let _ = tx.send(BgEvent::ShowcaseImageLoaded(key, w, h, rgba));
+            }
+        });
+    }
+
+    pub fn refresh_showcase(&mut self) {
+        if self.milwhy_access_token.is_none() {
+            return;
+        }
+        self.showcase_busy = true;
+        self.showcase_error = None;
+        let sort = self.showcase_sort.clone();
+        let q = self.showcase_search.clone();
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let api = milwhy_api::MILWHY_API_URL;
+            let list_res = milwhy_api::fetch_showcase_builds(api, &sort, &q, "");
+            let quota_res = milwhy_api::fetch_showcase_quota(api);
+            let _ = tx.send(BgEvent::ShowcaseListLoaded(list_res));
+            let _ = tx.send(BgEvent::ShowcaseQuotaLoaded(quota_res));
+        });
+    }
+
+    pub fn open_showcase_detail(&mut self, code: String) {
+        let clean = code.trim().to_uppercase();
+        if clean.is_empty() {
+            return;
+        }
+        self.page = Page::Feed;
+        self.feed_tab = FeedTab::Builds;
+        self.showcase_detail_busy = true;
+        self.showcase_comment_error = None;
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res = milwhy_api::fetch_showcase_detail(milwhy_api::MILWHY_API_URL, &clean);
+            let _ = tx.send(BgEvent::ShowcaseDetailLoaded(res));
+        });
+    }
+
+    pub fn start_publish_showcase(&mut self) {
+        if self.showcase_publish.busy {
+            return;
+        }
+        if self.milwhy_access_token.is_none() {
+            self.showcase_publish.error = Some("Войдите в аккаунт Milwhy".to_string());
+            return;
+        }
+        let bid = self.showcase_publish.source_build_id.trim().to_string();
+        if bid.is_empty() {
+            self.showcase_publish.error = Some("Выберите сборку".to_string());
+            return;
+        }
+        let name = self.showcase_publish.name.trim().to_string();
+        if name.chars().count() < 2 {
+            self.showcase_publish.error =
+                Some("Введите название сборки (минимум 2 символа)".to_string());
+            return;
+        }
+        let summary = self.showcase_publish.summary.trim().to_string();
+        let description = self.showcase_publish.description.trim().to_string();
+        let inst_dir = self
+            .profile_for(&bid)
+            .and_then(|o| o.custom_game_dir.as_deref())
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| PathBuf::from(s.trim()))
+            .unwrap_or_else(|| self.cfg.instance_dir(&bid));
+        let mc = if let Some(ov) = self.profiles.profiles.get(&bid) {
+            ov.infer_mc_version()
+        } else {
+            infer_mc_from_id(&bid)
+        };
+        let loader = if let Some(ov) = self.profiles.profiles.get(&bid) {
+            ov.loader()
+        } else {
+            ModLoader::detect(&bid)
+        };
+        let loader_ver = builds::detect_loader_version(&self.cfg.game_dir_path(), &bid, loader);
+        let avatar_path = self.showcase_publish.avatar_path.clone();
+        let banner_path = self.showcase_publish.banner_path.clone();
+        let gallery_paths = self.showcase_publish.gallery_paths.clone();
+
+        self.showcase_publish.busy = true;
+        self.showcase_publish.missing_mods.clear();
+        self.showcase_publish.error = None;
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let api = milwhy_api::MILWHY_API_URL;
+            let payload = match mod_health::prepare_verified_share_payload(
+                &inst_dir,
+                &name,
+                &mc,
+                loader,
+                &loader_ver,
+                &|_, _, _| {},
+            ) {
+                Ok(p) => p,
+                Err(missing) => {
+                    let msg = "Этих модов нету на Modrinth и CurseForge, удалите их со сборки чтобы продолжить.".to_string();
+                    let _ = tx.send(BgEvent::ShowcasePublished(Err((missing, msg))));
+                    return;
+                }
+            };
+            let val = serde_json::to_value(&payload).unwrap_or_default();
+            let mut created = match milwhy_api::publish_showcase_build(
+                api,
+                &name,
+                &summary,
+                &description,
+                &mc,
+                &loader_to_slug(loader),
+                &loader_ver,
+                val,
+            ) {
+                Ok(b) => b,
+                Err(e) => {
+                    let _ = tx.send(BgEvent::ShowcasePublished(Err((Vec::new(), e))));
+                    return;
+                }
+            };
+            if let Some(p) = avatar_path {
+                if let Ok(bytes) = std::fs::read(&p) {
+                    let fname = p
+                        .file_name()
+                        .map(|n| n.to_string_lossy().to_string())
+                        .unwrap_or_else(|| "avatar.png".to_string());
+                    if let Ok(updated) =
+                        milwhy_api::upload_showcase_media(api, &created.code, "avatar", &fname, &bytes)
+                    {
+                        created = updated;
+                    }
+                }
+            }
+            if let Some(p) = banner_path {
+                if let Ok(bytes) = std::fs::read(&p) {
+                    let fname = p
+                        .file_name()
+                        .map(|n| n.to_string_lossy().to_string())
+                        .unwrap_or_else(|| "banner.png".to_string());
+                    if let Ok(updated) =
+                        milwhy_api::upload_showcase_media(api, &created.code, "banner", &fname, &bytes)
+                    {
+                        created = updated;
+                    }
+                }
+            }
+            for gp in gallery_paths.into_iter().take(6) {
+                if let Ok(bytes) = std::fs::read(&gp) {
+                    let fname = gp
+                        .file_name()
+                        .map(|n| n.to_string_lossy().to_string())
+                        .unwrap_or_else(|| "screen.png".to_string());
+                    if let Ok(updated) =
+                        milwhy_api::upload_showcase_media(api, &created.code, "gallery", &fname, &bytes)
+                    {
+                        created = updated;
+                    }
+                }
+            }
+            let _ = tx.send(BgEvent::ShowcasePublished(Ok(created)));
+        });
+    }
+
+    pub fn start_showcase_install(&mut self, raw_code_or_url: String) {
+        let trimmed = raw_code_or_url.trim();
+        let code = if let Some(idx) = trimmed.find("code=") {
+            trimmed[idx + 5..]
+                .split('&')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_uppercase()
+        } else {
+            trimmed.to_uppercase()
+        };
+        if code.is_empty() {
+            self.toast("Введите код или ссылку сборки", ToastKind::Error);
+            return;
+        }
+        if self.share_busy {
+            return;
+        }
+        self.share_busy = true;
+        self.toast(format!("Установка сборки {}...", code), ToastKind::Info);
+        let cfg = self.cfg.clone();
+        let manifest = self.manifest.clone();
+        let java = self
+            .java_installs
+            .first()
+            .map(|j| j.path.clone())
+            .unwrap_or_else(|| PathBuf::from("java"));
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res = (|| -> Result<String, String> {
+                let info = milwhy_api::install_showcase_build(milwhy_api::MILWHY_API_URL, &code)?;
+                Self::apply_shared_info(&cfg, manifest.as_ref(), &java, info, &tx)
+            })();
+            let _ = tx.send(BgEvent::ShareApplied(res));
+        });
+    }
+
+    pub fn start_showcase_like(&mut self, code: String) {
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res = milwhy_api::toggle_showcase_like(milwhy_api::MILWHY_API_URL, &code);
+            let _ = tx.send(BgEvent::ShowcaseLikeToggled(code, res));
+        });
+    }
+
+    pub fn start_showcase_follow(&mut self, username: String) {
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res = milwhy_api::toggle_follow_user(milwhy_api::MILWHY_API_URL, &username);
+            let _ = tx.send(BgEvent::ShowcaseFollowToggled(username, res));
+        });
+    }
+
+    pub fn start_showcase_comment(&mut self, code: String) {
+        let text = self.showcase_comment_input.trim().to_string();
+        if text.is_empty() || self.showcase_comment_busy {
+            return;
+        }
+        self.showcase_comment_busy = true;
+        self.showcase_comment_error = None;
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res = milwhy_api::add_showcase_comment(milwhy_api::MILWHY_API_URL, &code, &text);
+            let _ = tx.send(BgEvent::ShowcaseCommentsUpdated(code, res));
+        });
+    }
+
+    pub fn start_showcase_delete_comment(&mut self, code: String, comment_id: i64) {
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res =
+                milwhy_api::delete_showcase_comment(milwhy_api::MILWHY_API_URL, &code, comment_id);
+            let _ = tx.send(BgEvent::ShowcaseCommentsUpdated(code, res));
+        });
+    }
+
+    pub fn start_showcase_moderate_comment(&mut self, code: String, comment_id: i64, action: &str) {
+        let act = action.to_string();
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res = milwhy_api::moderate_showcase_comment(
+                milwhy_api::MILWHY_API_URL,
+                &code,
+                comment_id,
+                &act,
+            );
+            let _ = tx.send(BgEvent::ShowcaseCommentsUpdated(code, res));
+        });
+    }
+
+    pub fn start_showcase_upload_media(&mut self, code: String, kind: &str) {
+        let Some(path) = pick_image_file() else {
+            return;
+        };
+        let Ok(bytes) = std::fs::read(&path) else {
+            self.toast("Не удалось прочитать файл", ToastKind::Error);
+            return;
+        };
+        let fname = path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| "image.png".to_string());
+        let kind_s = kind.to_string();
+        self.showcase_detail_busy = true;
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res = milwhy_api::upload_showcase_media(
+                milwhy_api::MILWHY_API_URL,
+                &code,
+                &kind_s,
+                &fname,
+                &bytes,
+            );
+            let _ = tx.send(BgEvent::ShowcaseUpdated(res));
+        });
+    }
+
+    pub fn start_showcase_delete_image(&mut self, code: String, image_id: i64) {
+        self.showcase_detail_busy = true;
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res =
+                milwhy_api::delete_showcase_image(milwhy_api::MILWHY_API_URL, &code, image_id);
+            let _ = tx.send(BgEvent::ShowcaseUpdated(res));
+        });
+    }
+
+    pub fn start_showcase_save_edit(&mut self) {
+        if self.showcase_edit.busy {
+            return;
+        }
+        let code = self.showcase_edit.code.clone();
+        let name = self.showcase_edit.name.trim().to_string();
+        let summary = self.showcase_edit.summary.trim().to_string();
+        let description = self.showcase_edit.description.trim().to_string();
+        self.showcase_edit.busy = true;
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res = milwhy_api::update_showcase_build(
+                milwhy_api::MILWHY_API_URL,
+                &code,
+                &name,
+                &summary,
+                &description,
+            );
+            let _ = tx.send(BgEvent::ShowcaseUpdated(res));
+        });
+    }
+
+    pub fn start_showcase_delete_build(&mut self, code: String) {
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res = milwhy_api::delete_showcase_build(milwhy_api::MILWHY_API_URL, &code);
+            let _ = tx.send(BgEvent::ShowcaseDeleted(code, res));
+        });
+    }
+
+    pub fn refresh_activity_feed(&mut self) {
+        if self.milwhy_access_token.is_none() || self.activity_busy {
+            return;
+        }
+        self.activity_busy = true;
+        self.activity_error = None;
+        let kind = self.activity_filter.clone();
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res = milwhy_api::fetch_activity_feed(milwhy_api::MILWHY_API_URL, &kind);
+            let _ = tx.send(BgEvent::ActivityFeedLoaded(res));
+        });
+    }
+
+    pub fn any_notif_enabled(&self) -> bool {
+        self.cfg.notify_friend_in_game
+            || self.cfg.notify_server_invite
+            || self.cfg.notify_build_updated
+            || self.cfg.notify_friend_coop_started
+    }
+
+    pub fn set_all_notifs(&mut self, enabled: bool) {
+        self.cfg.notify_friend_in_game = enabled;
+        self.cfg.notify_server_invite = enabled;
+        self.cfg.notify_build_updated = enabled;
+        self.cfg.notify_friend_coop_started = enabled;
+        self.save_cfg();
+    }
+
+    pub fn is_page_hidden(&self, page: Page) -> bool {
+        if page == Page::Settings {
+            return false;
+        }
+        self.cfg
+            .hidden_pages
+            .iter()
+            .any(|s| s.eq_ignore_ascii_case(page.slug()))
+    }
+
+    pub fn toggle_page_hidden(&mut self, page: Page) {
+        if page == Page::Settings {
+            return;
+        }
+        let slug = page.slug().to_string();
+        if let Some(pos) = self
+            .cfg
+            .hidden_pages
+            .iter()
+            .position(|s| s.eq_ignore_ascii_case(&slug))
+        {
+            self.cfg.hidden_pages.remove(pos);
+        } else {
+            self.cfg.hidden_pages.push(slug);
+            if self.page == page {
+                self.page = Page::Settings;
+            }
+        }
+        self.save_cfg();
+    }
+
+    // --- Direct Messages ---
+    pub fn refresh_dm_conversations(&mut self) {
+        if self.milwhy_access_token.is_none() || self.dm_busy {
+            return;
+        }
+        self.dm_busy = true;
+        self.dm_last_poll = Some(Instant::now());
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res = milwhy_api::fetch_dm_conversations(milwhy_api::MILWHY_API_URL);
+            let _ = tx.send(BgEvent::DmConvsLoaded(res));
+        });
+    }
+
+    pub fn open_dm_peer(&mut self, username: String) {
+        let clean = username.trim().to_string();
+        if clean.is_empty() || self.milwhy_access_token.is_none() {
+            return;
+        }
+        self.page = Page::Feed;
+        self.feed_tab = FeedTab::Messages;
+        self.dm_active_peer = clean.clone();
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res = milwhy_api::fetch_dm_thread(milwhy_api::MILWHY_API_URL, &clean);
+            let _ = tx.send(BgEvent::DmThreadLoaded(clean, res));
+        });
+    }
+
+    pub fn send_dm(&mut self) {
+        let peer = self.dm_active_peer.trim().to_string();
+        let text = self.dm_input.trim().to_string();
+        if peer.is_empty() || text.is_empty() || self.dm_send_busy {
+            return;
+        }
+        self.dm_send_busy = true;
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res = milwhy_api::send_dm_message(milwhy_api::MILWHY_API_URL, &peer, &text);
+            let _ = tx.send(BgEvent::DmThreadLoaded(peer, res));
+        });
+    }
+
+    pub fn delete_dm(&mut self, msg_id: i64) {
+        let peer = self.dm_active_peer.clone();
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res = milwhy_api::delete_dm_message(milwhy_api::MILWHY_API_URL, msg_id);
+            let _ = tx.send(BgEvent::DmDeleted(peer, res));
+        });
+    }
+
+    // --- Game Lobbies ---
+    pub fn refresh_lobbies(&mut self) {
+        if self.milwhy_access_token.is_none() || self.lobbies_busy {
+            return;
+        }
+        self.lobbies_busy = true;
+        self.lobbies_last_poll = Some(Instant::now());
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res = milwhy_api::fetch_lobbies(milwhy_api::MILWHY_API_URL);
+            let _ = tx.send(BgEvent::LobbiesLoaded(res));
+        });
+    }
+
+    pub fn start_create_lobby(&mut self) {
+        let name = self.lobby_new_name.trim().to_string();
+        if name.chars().count() < 2 {
+            self.toast("Введите название комнаты (от 2 символов)", ToastKind::Error);
+            return;
+        }
+        let mc = self.active_mc_version();
+        let loader = loader_to_slug(self.active_loader());
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res = milwhy_api::create_lobby(milwhy_api::MILWHY_API_URL, &name, &mc, &loader);
+            let _ = tx.send(BgEvent::LobbyUpdated(res));
+        });
+        self.lobby_new_name.clear();
+    }
+
+    pub fn start_invite_lobby(&mut self, lobby_id: i64, username: String) {
+        let clean = username.trim().to_string();
+        if clean.is_empty() {
+            return;
+        }
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res = milwhy_api::invite_to_lobby(milwhy_api::MILWHY_API_URL, lobby_id, &clean);
+            let _ = tx.send(BgEvent::LobbyUpdated(res));
+        });
+    }
+
+    pub fn start_lobby_ready(&mut self, lobby_id: i64, ready: bool) {
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res = milwhy_api::set_lobby_ready(milwhy_api::MILWHY_API_URL, lobby_id, ready);
+            let _ = tx.send(BgEvent::LobbyUpdated(res));
+        });
+    }
+
+    pub fn start_add_lobby_server(&mut self, lobby_id: i64, name: String, host: String) {
+        if host.trim().is_empty() {
+            return;
+        }
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res = milwhy_api::add_lobby_server(
+                milwhy_api::MILWHY_API_URL,
+                lobby_id,
+                name.trim(),
+                host.trim(),
+            );
+            let _ = tx.send(BgEvent::LobbyUpdated(res));
+        });
+    }
+
+    pub fn start_vote_lobby_server(&mut self, lobby_id: i64, server_id: i64) {
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res = milwhy_api::vote_lobby_server(milwhy_api::MILWHY_API_URL, lobby_id, server_id);
+            let _ = tx.send(BgEvent::LobbyUpdated(res));
+        });
+    }
+
+    pub fn start_lobby_status(&mut self, lobby_id: i64, status: &str) {
+        let st = status.to_string();
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res = milwhy_api::set_lobby_status(milwhy_api::MILWHY_API_URL, lobby_id, &st);
+            let _ = tx.send(BgEvent::LobbyUpdated(res));
+        });
+    }
+
+    pub fn start_leave_lobby(&mut self, lobby_id: i64) {
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res = milwhy_api::delete_or_leave_lobby(milwhy_api::MILWHY_API_URL, lobby_id);
+            let _ = tx.send(BgEvent::LobbyRemoved(lobby_id, res));
+        });
+    }
+
+    // --- Community Themes ---
+    pub fn refresh_themes(&mut self) {
+        if self.milwhy_access_token.is_none() || self.themes_busy {
+            return;
+        }
+        self.themes_busy = true;
+        self.themes_error = None;
+        let sort = self.themes_sort.clone();
+        let q = self.themes_search.clone();
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let api = milwhy_api::MILWHY_API_URL;
+            let lr = milwhy_api::fetch_themes(api, &sort, &q);
+            let qr = milwhy_api::fetch_theme_quota(api);
+            let _ = tx.send(BgEvent::ThemesLoaded(lr));
+            let _ = tx.send(BgEvent::ThemeQuotaLoaded(qr));
+        });
+    }
+
+    pub fn open_theme_detail(&mut self, theme_id: i64) {
+        self.theme_comment_error = None;
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res = milwhy_api::fetch_theme_detail(milwhy_api::MILWHY_API_URL, theme_id);
+            let _ = tx.send(BgEvent::ThemeDetailLoaded(res));
+        });
+    }
+
+    pub fn start_publish_theme(&mut self) {
+        if self.theme_publish.busy {
+            return;
+        }
+        let name = self.theme_publish.name.trim().to_string();
+        if name.chars().count() < 2 {
+            self.theme_publish.error = Some("Введите название темы (от 2 символов)".to_string());
+            return;
+        }
+        let desc = self.theme_publish.description.trim().to_string();
+        let mut ct = self.cfg.custom_theme.clone();
+        ct.enabled = true;
+        let val = serde_json::to_value(&ct).unwrap_or_default();
+        self.theme_publish.busy = true;
+        self.theme_publish.error = None;
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res = milwhy_api::publish_theme(milwhy_api::MILWHY_API_URL, &name, &desc, val);
+            let _ = tx.send(BgEvent::ThemePublished(res));
+        });
+    }
+
+    pub fn start_install_theme(&mut self, theme_id: i64) {
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res = milwhy_api::install_theme(milwhy_api::MILWHY_API_URL, theme_id);
+            let _ = tx.send(BgEvent::ThemeInstalled(res));
+        });
+    }
+
+    pub fn start_rate_theme(&mut self, theme_id: i64, rating: u8) {
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res = milwhy_api::rate_theme(milwhy_api::MILWHY_API_URL, theme_id, rating);
+            let _ = tx.send(BgEvent::ThemeRated(theme_id, res));
+        });
+    }
+
+    pub fn start_delete_theme(&mut self, theme_id: i64) {
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res = milwhy_api::delete_theme(milwhy_api::MILWHY_API_URL, theme_id);
+            let _ = tx.send(BgEvent::ThemeDeleted(theme_id, res));
+        });
+    }
+
+    pub fn start_add_theme_comment(&mut self, theme_id: i64) {
+        let text = self.theme_comment_input.trim().to_string();
+        if text.is_empty() || self.theme_comment_busy {
+            return;
+        }
+        self.theme_comment_busy = true;
+        self.theme_comment_error = None;
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res = milwhy_api::add_theme_comment(milwhy_api::MILWHY_API_URL, theme_id, &text);
+            let _ = tx.send(BgEvent::ThemeCommentsUpdated(theme_id, res));
+        });
+    }
+
+    pub fn start_delete_theme_comment(&mut self, theme_id: i64, cid: i64) {
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res = milwhy_api::delete_theme_comment(milwhy_api::MILWHY_API_URL, theme_id, cid);
+            let _ = tx.send(BgEvent::ThemeCommentsUpdated(theme_id, res));
+        });
+    }
+
+    pub fn start_moderate_theme_comment(&mut self, theme_id: i64, cid: i64, action: &str) {
+        let act = action.to_string();
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res = milwhy_api::moderate_theme_comment(
+                milwhy_api::MILWHY_API_URL,
+                theme_id,
+                cid,
+                &act,
+            );
+            let _ = tx.send(BgEvent::ThemeCommentsUpdated(theme_id, res));
+        });
+    }
+
+    pub fn refresh_coop_rooms(&mut self) {
+        if self.milwhy_access_token.is_none() || self.coop_busy {
+            return;
+        }
+        self.coop_busy = true;
+        self.coop_last_poll = Some(Instant::now());
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res = milwhy_api::fetch_coop_rooms(milwhy_api::MILWHY_API_URL);
+            let _ = tx.send(BgEvent::CoopRoomsLoaded(res));
+        });
+    }
+
+    pub fn start_create_coop_room(&mut self) {
+        if self.milwhy_access_token.is_none() {
+            self.toast("Войдите в аккаунт Milwhy", ToastKind::Error);
+            return;
+        }
+        let bid = if !self.coop_build_id.trim().is_empty() {
+            self.coop_build_id.trim().to_string()
+        } else {
+            self.cfg.selected_version.clone().unwrap_or_default()
+        };
+        let mc = if let Some(ov) = self.profiles.profiles.get(&bid) {
+            ov.infer_mc_version()
+        } else {
+            infer_mc_from_id(&bid)
+        };
+        let loader = if let Some(ov) = self.profiles.profiles.get(&bid) {
+            ov.loader()
+        } else {
+            ModLoader::detect(&bid)
+        };
+        let loader_s = loader_to_slug(loader);
+        let fo = self.coop_friends_only;
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res = milwhy_api::create_coop_room(
+                milwhy_api::MILWHY_API_URL,
+                &bid,
+                &mc,
+                &loader_s,
+                "",
+                fo,
+            );
+            let _ = tx.send(BgEvent::CoopRoomCreated(res));
+        });
+    }
+
+    pub fn start_update_coop_address(&mut self, code: String, address: String) {
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res = milwhy_api::update_coop_room_address(
+                milwhy_api::MILWHY_API_URL,
+                &code,
+                &address,
+            );
+            let _ = tx.send(BgEvent::CoopRoomUpdated(res));
+        });
+    }
+
+    pub fn start_close_coop_room(&mut self, code: String) {
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res = milwhy_api::close_coop_room(milwhy_api::MILWHY_API_URL, &code);
+            let _ = tx.send(BgEvent::CoopRoomClosed(code, res));
+        });
+    }
+
+    pub fn start_join_coop_room(&mut self, code: String) {
+        let clean = code.trim().to_uppercase();
+        if clean.is_empty() {
+            return;
+        }
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res = milwhy_api::join_coop_room(milwhy_api::MILWHY_API_URL, &clean);
+            let _ = tx.send(BgEvent::CoopJoinResolved(res));
+        });
+    }
+
+    pub fn install_e4mc_for_build(&mut self, build_id: String) {
+        if self.coop_install_busy {
+            return;
+        }
+        let bid = build_id.trim().to_string();
+        if bid.is_empty() {
+            self.toast("Выберите сборку", ToastKind::Error);
+            return;
+        }
+        let inst_dir = self
+            .profile_for(&bid)
+            .and_then(|o| o.custom_game_dir.as_deref())
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| PathBuf::from(s.trim()))
+            .unwrap_or_else(|| self.cfg.instance_dir(&bid));
+        let mc = if let Some(ov) = self.profiles.profiles.get(&bid) {
+            ov.infer_mc_version()
+        } else {
+            infer_mc_from_id(&bid)
+        };
+        let loader = if let Some(ov) = self.profiles.profiles.get(&bid) {
+            ov.loader()
+        } else {
+            ModLoader::detect(&bid)
+        };
+        if loader == ModLoader::Vanilla {
+            self.toast(
+                "e4mc нужен Fabric, Forge, NeoForge или Quilt (на Vanilla моды не работают)",
+                ToastKind::Error,
+            );
+            return;
+        }
+        let loader_s = loader_to_slug(loader);
+        self.coop_install_busy = true;
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let res = install_latest_compatible(
+                "qANg5Jrr",
+                "mod",
+                Some(&loader_s),
+                Some(&mc),
+                &inst_dir,
+            )
+            .map(|_| format!("e4mc установлен в {}", bid));
+            let _ = tx.send(BgEvent::E4mcInstalled(res));
+        });
+    }
+
+    pub fn load_feed_profile(&mut self) {
+        if self.milwhy_access_token.is_none() {
+            return;
+        }
+        let target = if !self.feed_target.trim().is_empty() {
+            self.feed_target.trim().to_string()
+        } else if let Some(ref u) = self.milwhy_user {
+            u.username.clone()
+        } else {
+            return;
+        };
+        self.feed_target = target.clone();
+        self.feed_busy = true;
+        self.feed_error = None;
+        let is_self = self
+            .milwhy_user
+            .as_ref()
+            .is_some_and(|u| u.username.eq_ignore_ascii_case(&target) || u.uuid == target);
+        let playtime = if is_self { self.total_playtime_secs() } else { 0 };
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let api = milwhy_api::MILWHY_API_URL;
+            let res = (|| -> Result<(milwhy_api::PublicProfile, Option<AchievementsResponse>), String> {
+                let prof = milwhy_api::fetch_public_profile(api, &target)?;
+                let ach = if prof.is_private {
+                    None
+                } else if is_self && playtime > 0 {
+                    milwhy_api::update_playtime(api, playtime)
+                        .ok()
+                        .or_else(|| milwhy_api::fetch_user_achievements(api, &prof.username).ok())
+                } else {
+                    milwhy_api::fetch_user_achievements(api, &prof.username).ok()
+                };
+                Ok((prof, ach))
+            })();
+            let _ = tx.send(BgEvent::FeedProfileLoaded(target, res));
         });
     }
 
@@ -3318,6 +5041,9 @@ impl MilwhyApp {
             let _ = child.kill();
             self.push_log("[MILWHY] Процесс игры принудительно остановлен.");
             if let Some(ver) = self.running_version.take() {
+                if self.monitor_session_active {
+                    self.finish_monitor_session(ver.clone());
+                }
                 self.record_session_playtime(&ver);
             }
             self.toast("Игра остановлена", ToastKind::Info);
@@ -3325,12 +5051,93 @@ impl MilwhyApp {
     }
 
     fn poll_events(&mut self, ctx: &egui::Context) {
+        // Handle system tray commands & keep status updated
+        let mut tray_cmds = Vec::new();
+        if let Some(ref tray) = self.tray {
+            while let Ok(cmd) = tray.rx.try_recv() {
+                tray_cmds.push(cmd);
+            }
+            let dl_status = if let Some(ref dp) = self.download_progress {
+                let pct = if dp.total > 0 {
+                    (dp.done * 100) / dp.total
+                } else {
+                    0
+                };
+                format!("{}%", pct)
+            } else if self.task_busy {
+                self.task_label.clone()
+            } else {
+                "нет".to_string()
+            };
+            tray.update(crate::core::tray::TrayState {
+                quick_launch_label: self.cfg.selected_version.clone().unwrap_or_default(),
+                download_status: dl_status,
+                notifications_enabled: self.any_notif_enabled(),
+                unread_dm_count: self.dm_unread_total,
+                can_launch: self.cfg.selected_version.is_some()
+                    && self.running_child.is_none()
+                    && !self.task_busy,
+            });
+        }
+        for cmd in tray_cmds {
+            match cmd {
+                crate::core::tray::TrayCommand::ShowWindow => {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                }
+                crate::core::tray::TrayCommand::QuickLaunch => {
+                    if self.running_child.is_none() && !self.task_busy {
+                        self.start_install_or_launch(true);
+                    }
+                }
+                crate::core::tray::TrayCommand::ToggleNotifications => {
+                    let next = !self.any_notif_enabled();
+                    self.set_all_notifs(next);
+                }
+                crate::core::tray::TrayCommand::Quit => {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            }
+        }
+        if self.milwhy_access_token.is_some() {
+            if !self.dm_busy
+                && self
+                    .dm_last_poll
+                    .map(|t| t.elapsed().as_secs() >= 20)
+                    .unwrap_or(true)
+            {
+                self.refresh_dm_conversations();
+            }
+            let need_bg_friends = self.cfg.notify_friend_in_game || self.cfg.notify_server_invite;
+            if need_bg_friends
+                && !self.milwhy_friends_busy
+                && self
+                    .milwhy_friends_last_poll
+                    .map(|t| t.elapsed().as_secs() >= 20)
+                    .unwrap_or(true)
+            {
+                self.refresh_milwhy_friends();
+            }
+            if self.cfg.notify_friend_coop_started
+                && !self.coop_busy
+                && self
+                    .coop_last_poll
+                    .map(|t| t.elapsed().as_secs() >= 20)
+                    .unwrap_or(true)
+            {
+                self.refresh_coop_rooms();
+            }
+        }
         if let Some(child) = self.running_child.as_mut() {
             if let Ok(Some(status)) = child.try_wait() {
                 let code = status.code();
                 self.running_child = None;
                 self.active_server = None;
                 let ver = self.running_version.take().unwrap_or_default();
+                if self.monitor_session_active {
+                    self.finish_monitor_session(ver.clone());
+                }
                 self.record_session_playtime(&ver);
                 if self.milwhy_access_token.is_some() {
                     self.sync_playtime_to_cloud();
@@ -3338,7 +5145,10 @@ impl MilwhyApp {
                 if code.unwrap_or(0) != 0 {
                     self.recovery_offer = true;
                 }
-                if self.cfg.on_launch == OnLaunchAction::Exit && code.unwrap_or(0) == 0 {
+                if self.cfg.on_launch == OnLaunchAction::Exit
+                    && code.unwrap_or(0) == 0
+                    && self.monitor_report.is_none()
+                {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
                 self.push_log(format!(
@@ -3481,8 +5291,24 @@ impl MilwhyApp {
                     self.milwhy_user = None;
                     self.milwhy_friends = FriendsResponse::default();
                     self.achievements = None;
+                    self.feed_profile = None;
+                    self.feed_achievements = None;
+                    self.feed_target.clear();
+                    self.feed_error = None;
                     self.server_invites = ServerInvitesResponse::default();
                     self.incoming_builds.clear();
+                    self.dm_conversations.clear();
+                    self.dm_unread_total = 0;
+                    self.dm_active_peer.clear();
+                    self.dm_messages.clear();
+                    self.dm_input.clear();
+                    self.lobbies.clear();
+                    self.notif_friends_seeded = false;
+                    self.notif_invites_seeded = false;
+                    self.notif_coop_seeded = false;
+                    self.seen_friends_in_game.clear();
+                    self.seen_invite_ids.clear();
+                    self.seen_coop_codes.clear();
                     self.preview.clear();
                     self.toast("Выход из аккаунта Milwhy выполнен", ToastKind::Info);
                 }
@@ -3562,6 +5388,38 @@ impl MilwhyApp {
                 }
                 BgEvent::MilwhyFriendsLoaded(Ok(data)) => {
                     self.milwhy_friends_busy = false;
+                    let now_in_game: std::collections::HashSet<String> = data
+                        .friends
+                        .iter()
+                        .filter(|f| f.presence.status == "in_game")
+                        .map(|f| f.username.to_lowercase())
+                        .collect();
+                    if self.notif_friends_seeded && self.cfg.notify_friend_in_game {
+                        for f in &data.friends {
+                            let key = f.username.to_lowercase();
+                            if f.presence.status == "in_game"
+                                && !self.seen_friends_in_game.contains(&key)
+                            {
+                                let body = if f.presence.is_public_server {
+                                    if let Some(ref host) = f.presence.server_host {
+                                        format!("{} зашёл на {}", f.username, host)
+                                    } else {
+                                        format!("{} зашёл в Minecraft", f.username)
+                                    }
+                                } else if let Some(ref mc) = f.presence.mc_version {
+                                    format!("{} зашёл в Minecraft {}", f.username, mc)
+                                } else {
+                                    format!("{} зашёл в игру", f.username)
+                                };
+                                crate::core::notify::send_system_notification(
+                                    "Milwhy: друг в игре",
+                                    &body,
+                                );
+                            }
+                        }
+                    }
+                    self.seen_friends_in_game = now_in_game;
+                    self.notif_friends_seeded = true;
                     self.milwhy_friends = data;
                     self.refresh_achievements();
                     self.refresh_server_invites();
@@ -3641,6 +5499,12 @@ impl MilwhyApp {
                         let handle = ctx.load_texture(key.clone(), img, TextureOptions::LINEAR);
                         self.custom_avatar_textures.insert(key, handle);
                     }
+                }
+                BgEvent::RemoteCoverLoaded(username, w, h, rgba) => {
+                    let key = format!("cover:{}", username.to_lowercase());
+                    let img = ColorImage::from_rgba_unmultiplied([w, h], &rgba);
+                    let handle = ctx.load_texture(key.clone(), img, TextureOptions::LINEAR);
+                    self.cover_textures.insert(key, handle);
                 }
                 BgEvent::AvatarImported(acc_id, username, Ok((path, w, h, rgba))) => {
                     if let Some(acc) = self.accounts.accounts.iter_mut().find(|a| a.id == acc_id) {
@@ -3843,6 +5707,18 @@ impl MilwhyApp {
                         Ok(child) => {
                             self.running_child = Some(child);
                             self.running_version = Some(ver.clone());
+                            if self.monitor_pending_launch {
+                                self.monitor_pending_launch = false;
+                                self.monitor_session_active = true;
+                                self.monitor_session_started_at = Some(Instant::now());
+                                self.monitor_last_sample = None;
+                                self.monitor_prev_ticks = None;
+                                self.monitor_samples.clear();
+                                self.monitor_logs.clear();
+                                self.monitor_last_fps = None;
+                                self.monitor_lag_warnings = 0;
+                                self.toast("Мониторинг включён: отчёт будет после выхода из игры", ToastKind::Info);
+                            }
                             self.game_started_once = true;
                             self.session_start = Some(Instant::now());
                             self.discord_game_start_ts = unix_now_secs();
@@ -4141,6 +6017,12 @@ impl MilwhyApp {
                                 "Обновлено модов: {}, ошибок: {}",
                                 result.updated, result.failed
                             );
+                            if self.cfg.notify_build_updated && result.updated > 0 {
+                                crate::core::notify::send_system_notification(
+                                    "Milwhy: сборка обновилась",
+                                    &msg,
+                                );
+                            }
                             self.toast(
                                 msg,
                                 if result.failed == 0 {
@@ -4153,6 +6035,73 @@ impl MilwhyApp {
                                 self.push_log(format!("[MODS] {}", result.messages.join("; ")));
                             }
                             self.start_mod_audit();
+                        }
+                        Err(e) => self.toast(e, ToastKind::Error),
+                    }
+                }
+                BgEvent::BuildVersionMigrated(res) => {
+                    self.migrate_busy = false;
+                    self.mods_tool_busy = false;
+                    self.task_busy = false;
+                    match res {
+                        Ok(report) => {
+                            let bid = report.build_id.clone();
+                            let to_mc = report.to_mc.clone();
+                            let entry = self
+                                .profiles
+                                .profiles
+                                .entry(bid.clone())
+                                .or_insert_with(|| {
+                                    ProfileOverrides::new(
+                                        bid.clone(),
+                                        to_mc.clone(),
+                                        ModLoader::detect(&bid),
+                                    )
+                                });
+                            entry.mc_version = Some(to_mc.clone());
+                            self.save_profiles();
+                            if self
+                                .edit_draft
+                                .as_ref()
+                                .map(|d| d.id == bid)
+                                .unwrap_or(false)
+                            {
+                                self.edit_mc_version = to_mc.clone();
+                                if let Some(d) = self.edit_draft.as_mut() {
+                                    d.mc_version = Some(to_mc.clone());
+                                }
+                            }
+                            self.refresh_local_versions();
+                            self.refresh_mods_cache();
+                            let updated_n = report.updated.len();
+                            let missing_n = report.missing.len();
+                            self.migrate_report = Some(report);
+                            if self.cfg.notify_build_updated {
+                                crate::core::notify::send_system_notification(
+                                    "Milwhy: сборка обновилась",
+                                    &format!(
+                                        "{} -> {} (обновлено модов: {})",
+                                        bid, to_mc, updated_n
+                                    ),
+                                );
+                            }
+                            if missing_n == 0 {
+                                self.toast(
+                                    format!(
+                                        "Сборка переведена на {}. Обновлено модов: {}",
+                                        to_mc, updated_n
+                                    ),
+                                    ToastKind::Success,
+                                );
+                            } else {
+                                self.toast(
+                                    format!(
+                                        "Переход на {}: обновлено {}, не найдено {}",
+                                        to_mc, updated_n, missing_n
+                                    ),
+                                    ToastKind::Info,
+                                );
+                            }
                         }
                         Err(e) => self.toast(e, ToastKind::Error),
                     }
@@ -4199,7 +6148,28 @@ impl MilwhyApp {
                 BgEvent::InvitesLoaded(res) => {
                     self.invites_busy = false;
                     match res {
-                        Ok(data) => self.server_invites = data,
+                        Ok(data) => {
+                            let new_ids: std::collections::HashSet<i64> =
+                                data.incoming.iter().map(|i| i.id).collect();
+                            if self.notif_invites_seeded && self.cfg.notify_server_invite {
+                                for inv in &data.incoming {
+                                    if !self.seen_invite_ids.contains(&inv.id) {
+                                        let srv = if inv.name.trim().is_empty() {
+                                            inv.host.as_str()
+                                        } else {
+                                            inv.name.trim()
+                                        };
+                                        crate::core::notify::send_system_notification(
+                                            "Milwhy: приглашение на сервер",
+                                            &format!("{} зовёт на {}", inv.sender_username, srv),
+                                        );
+                                    }
+                                }
+                            }
+                            self.seen_invite_ids = new_ids;
+                            self.notif_invites_seeded = true;
+                            self.server_invites = data;
+                        }
                         Err(e) => self.push_log(format!("[ERR] Приглашения: {}", e)),
                     }
                 }
@@ -4214,6 +6184,501 @@ impl MilwhyApp {
                     self.achievements_busy = false;
                     if let Ok(data) = res {
                         self.achievements = Some(data);
+                    }
+                }
+                BgEvent::FeedProfileLoaded(target, res) => {
+                    if self.feed_target.eq_ignore_ascii_case(&target)
+                        || self
+                            .feed_profile
+                            .as_ref()
+                            .is_some_and(|p| p.uuid == target)
+                        || self.feed_busy
+                    {
+                        self.feed_busy = false;
+                        match res {
+                            Ok((prof, ach)) => {
+                                let av = prof.avatar_url.clone();
+                                let cov = prof.cover_url.clone();
+                                let sk = prof.skin_url.clone();
+                                let uname = prof.username.clone();
+                                if prof.is_self {
+                                    if let Some(ref a) = ach {
+                                        self.achievements = Some(a.clone());
+                                    }
+                                }
+                                self.feed_profile = Some(prof);
+                                self.feed_achievements = ach;
+                                self.feed_error = None;
+                                self.request_skin_with_url(&uname, sk);
+                                self.request_remote_avatar_url(&uname, av.as_deref());
+                                self.request_remote_cover_url(&uname, cov.as_deref());
+                            }
+                            Err(e) => {
+                                self.feed_profile = None;
+                                self.feed_achievements = None;
+                                self.feed_error = Some(e);
+                            }
+                        }
+                    }
+                }
+                BgEvent::ShowcaseImageLoaded(url, w, h, rgba) => {
+                    let img = ColorImage::from_rgba_unmultiplied([w, h], &rgba);
+                    let handle =
+                        ctx.load_texture(format!("sc_{}", url), img, TextureOptions::LINEAR);
+                    self.showcase_textures.insert(url, handle);
+                }
+                BgEvent::ShowcaseListLoaded(res) => {
+                    self.showcase_busy = false;
+                    match res {
+                        Ok(list) => {
+                            for b in &list {
+                                let av = b.avatar_url.clone();
+                                let bn = b.banner_url.clone();
+                                self.request_showcase_image(av.as_deref());
+                                self.request_showcase_image(bn.as_deref());
+                            }
+                            self.showcase_list = list;
+                            self.showcase_error = None;
+                        }
+                        Err(e) => {
+                            self.showcase_error = Some(e);
+                        }
+                    }
+                }
+                BgEvent::ShowcaseQuotaLoaded(res) => {
+                    if let Ok(q) = res {
+                        self.showcase_quota = Some(q);
+                    }
+                }
+                BgEvent::ShowcaseDetailLoaded(res) => {
+                    self.showcase_detail_busy = false;
+                    match res {
+                        Ok(b) => {
+                            let av = b.avatar_url.clone();
+                            let bn = b.banner_url.clone();
+                            let imgs: Vec<String> =
+                                b.images.iter().map(|i| i.url.clone()).collect();
+                            self.request_showcase_image(av.as_deref());
+                            self.request_showcase_image(bn.as_deref());
+                            for u in &imgs {
+                                self.request_showcase_image(Some(u.as_str()));
+                            }
+                            self.showcase_detail = Some(b);
+                        }
+                        Err(e) => {
+                            self.toast(e, ToastKind::Error);
+                        }
+                    }
+                }
+                BgEvent::ShowcasePublished(res) => {
+                    self.showcase_publish.busy = false;
+                    match res {
+                        Ok(b) => {
+                            let code = b.code.clone();
+                            self.showcase_publish = ShowcasePublishDraft::default();
+                            self.showcase_detail = Some(b);
+                            self.toast(
+                                format!("Сборка опубликована! Код: {}", code),
+                                ToastKind::Success,
+                            );
+                            self.refresh_showcase();
+                        }
+                        Err((missing, msg)) => {
+                            self.showcase_publish.missing_mods = missing;
+                            self.showcase_publish.error = Some(msg);
+                        }
+                    }
+                }
+                BgEvent::ShowcaseUpdated(res) => {
+                    self.showcase_detail_busy = false;
+                    self.showcase_edit.busy = false;
+                    match res {
+                        Ok(b) => {
+                            self.showcase_edit.open = false;
+                            let av = b.avatar_url.clone();
+                            let bn = b.banner_url.clone();
+                            let imgs: Vec<String> =
+                                b.images.iter().map(|i| i.url.clone()).collect();
+                            self.request_showcase_image(av.as_deref());
+                            self.request_showcase_image(bn.as_deref());
+                            for u in &imgs {
+                                self.request_showcase_image(Some(u.as_str()));
+                            }
+                            self.showcase_detail = Some(b);
+                            self.toast("Сборка обновлена", ToastKind::Success);
+                            self.refresh_showcase();
+                        }
+                        Err(e) => {
+                            self.toast(e, ToastKind::Error);
+                        }
+                    }
+                }
+                BgEvent::ShowcaseDeleted(code, res) => match res {
+                    Ok(()) => {
+                        self.showcase_confirm_delete = None;
+                        if self
+                            .showcase_detail
+                            .as_ref()
+                            .is_some_and(|d| d.code == code)
+                        {
+                            self.showcase_detail = None;
+                        }
+                        self.showcase_list.retain(|b| b.code != code);
+                        self.toast("Сборка удалена из витрины", ToastKind::Success);
+                        self.refresh_showcase();
+                    }
+                    Err(e) => self.toast(e, ToastKind::Error),
+                },
+                BgEvent::ShowcaseLikeToggled(code, Ok(resp)) => {
+                    for b in &mut self.showcase_list {
+                        if b.code == code {
+                            b.liked_by_me = resp.liked;
+                            b.likes_count = resp.likes_count;
+                        }
+                    }
+                    if let Some(ref mut d) = self.showcase_detail {
+                        if d.code == code {
+                            d.liked_by_me = resp.liked;
+                            d.likes_count = resp.likes_count;
+                        }
+                    }
+                }
+                BgEvent::ShowcaseLikeToggled(_, Err(e)) => self.toast(e, ToastKind::Error),
+                BgEvent::ShowcaseCommentsUpdated(code, res) => {
+                    self.showcase_comment_busy = false;
+                    match res {
+                        Ok(comments) => {
+                            self.showcase_comment_input.clear();
+                            self.showcase_comment_error = None;
+                            let visible_cnt =
+                                comments.iter().filter(|c| c.status == "visible").count() as u64;
+                            if let Some(ref mut d) = self.showcase_detail {
+                                if d.code == code {
+                                    d.comments = comments;
+                                    d.comments_count = visible_cnt;
+                                }
+                            }
+                            for b in &mut self.showcase_list {
+                                if b.code == code {
+                                    b.comments_count = visible_cnt;
+                                }
+                            }
+                        }
+                        Err(e) => {
+                            self.showcase_comment_error = Some(e);
+                        }
+                    }
+                }
+                BgEvent::ShowcaseFollowToggled(username, Ok(resp)) => {
+                    for b in &mut self.showcase_list {
+                        if b.owner_name.eq_ignore_ascii_case(&username) {
+                            b.author_followed = resp.following;
+                        }
+                    }
+                    if let Some(ref mut d) = self.showcase_detail {
+                        if d.owner_name.eq_ignore_ascii_case(&username) {
+                            d.author_followed = resp.following;
+                        }
+                    }
+                    if let Some(ref mut p) = self.feed_profile {
+                        if p.username.eq_ignore_ascii_case(&username) {
+                            p.is_following = resp.following;
+                            p.followers_count = resp.followers_count;
+                        }
+                    }
+                    self.toast(
+                        if resp.following {
+                            format!("Вы подписались на {}", username)
+                        } else {
+                            format!("Подписка на {} отменена", username)
+                        },
+                        ToastKind::Info,
+                    );
+                }
+                BgEvent::ShowcaseFollowToggled(_, Err(e)) => self.toast(e, ToastKind::Error),
+                BgEvent::CoopRoomsLoaded(res) => {
+                    self.coop_busy = false;
+                    if let Ok(data) = res {
+                        let ready_codes: std::collections::HashSet<String> = data
+                            .friend_rooms
+                            .iter()
+                            .filter(|r| r.ready)
+                            .map(|r| r.code.clone())
+                            .collect();
+                        if self.notif_coop_seeded && self.cfg.notify_friend_coop_started {
+                            for room in &data.friend_rooms {
+                                if room.ready && !self.seen_coop_codes.contains(&room.code) {
+                                    let bname = if room.build_name.trim().is_empty() {
+                                        "кооп-мир"
+                                    } else {
+                                        room.build_name.trim()
+                                    };
+                                    crate::core::notify::send_system_notification(
+                                        "Milwhy: сервер друга запустился",
+                                        &format!(
+                                            "{} открыл {} (код {})",
+                                            room.owner_name, bname, room.code
+                                        ),
+                                    );
+                                }
+                            }
+                        }
+                        self.seen_coop_codes = ready_codes;
+                        self.notif_coop_seeded = true;
+                        self.coop_quota = Some(data.quota);
+                        self.coop_my_rooms = data.my_rooms;
+                        self.coop_friend_rooms = data.friend_rooms;
+                    }
+                }
+                BgEvent::CoopRoomCreated(res) => match res {
+                    Ok(resp) => {
+                        let code = resp.room.code.clone();
+                        self.coop_quota = Some(resp.quota);
+                        self.coop_my_rooms.insert(0, resp.room);
+                        self.toast(
+                            format!(
+                                "Кооп-комната {} создана! Запустите мир и нажмите «Открыть для сети»",
+                                code
+                            ),
+                            ToastKind::Success,
+                        );
+                    }
+                    Err(e) => self.toast(e, ToastKind::Error),
+                },
+                BgEvent::CoopRoomUpdated(res) => match res {
+                    Ok(room) => {
+                        let addr = room.address.clone();
+                        if let Some(slot) = self
+                            .coop_my_rooms
+                            .iter_mut()
+                            .find(|r| r.code == room.code)
+                        {
+                            *slot = room;
+                        } else {
+                            self.coop_my_rooms.insert(0, room);
+                        }
+                        if !addr.is_empty() {
+                            self.toast(
+                                format!("Кооп-сервер онлайн: {}", addr),
+                                ToastKind::Success,
+                            );
+                        }
+                    }
+                    Err(e) => self.toast(e, ToastKind::Error),
+                },
+                BgEvent::CoopRoomClosed(code, res) => match res {
+                    Ok(q) => {
+                        self.coop_quota = Some(q);
+                        self.coop_my_rooms.retain(|r| r.code != code);
+                        self.toast(format!("Комната {} закрыта", code), ToastKind::Info);
+                    }
+                    Err(e) => self.toast(e, ToastKind::Error),
+                },
+                BgEvent::CoopJoinResolved(res) => match res {
+                    Ok(target) => {
+                        self.coop_join_code.clear();
+                        self.connect_to_friend(target.host, target.port, target.mc_version);
+                    }
+                    Err(e) => self.toast(e, ToastKind::Error),
+                },
+                BgEvent::E4mcInstalled(res) => {
+                    self.coop_install_busy = false;
+                    match res {
+                        Ok(msg) => {
+                            self.toast(msg, ToastKind::Success);
+                            self.refresh_mods_cache();
+                        }
+                        Err(e) => self.toast(format!("Ошибка e4mc: {}", e), ToastKind::Error),
+                    }
+                }
+                BgEvent::ActivityFeedLoaded(res) => {
+                    self.activity_busy = false;
+                    self.activity_loaded_once = true;
+                    match res {
+                        Ok(data) => {
+                            for it in &data.items {
+                                self.request_skin_with_url(&it.username, it.skin_url.clone());
+                                self.request_remote_avatar_url(
+                                    &it.username,
+                                    it.avatar_url.as_deref(),
+                                );
+                                if it.image_url.is_some() {
+                                    self.request_showcase_image(it.image_url.as_deref());
+                                }
+                            }
+                            self.activity_friends_count = data.friends_count;
+                            self.activity_items = data.items;
+                            self.activity_error = None;
+                        }
+                        Err(e) => {
+                            self.activity_error = Some(e);
+                        }
+                    }
+                }
+                BgEvent::DmConvsLoaded(res) => {
+                    self.dm_busy = false;
+                    if let Ok(data) = res {
+                        if data.unread_total > self.dm_unread_total
+                            && self.any_notif_enabled()
+                            && self.dm_unread_total > 0
+                        {
+                            crate::core::notify::send_system_notification(
+                                "Milwhy: новое сообщение",
+                                &format!("Непрочитанных сообщений: {}", data.unread_total),
+                            );
+                        }
+                        for c in &data.conversations {
+                            self.request_skin_with_url(&c.username, c.skin_url.clone());
+                            self.request_remote_avatar_url(&c.username, c.avatar_url.as_deref());
+                        }
+                        self.dm_unread_total = data.unread_total;
+                        self.dm_conversations = data.conversations;
+                    }
+                }
+                BgEvent::DmThreadLoaded(peer, res) => {
+                    self.dm_send_busy = false;
+                    match res {
+                        Ok(data) => {
+                            if self.dm_active_peer.eq_ignore_ascii_case(&peer) {
+                                self.dm_messages = data.messages;
+                                self.dm_input.clear();
+                            }
+                            self.refresh_dm_conversations();
+                        }
+                        Err(e) => self.toast(e, ToastKind::Error),
+                    }
+                }
+                BgEvent::DmDeleted(peer, Ok(())) => {
+                    if !peer.is_empty() {
+                        self.open_dm_peer(peer);
+                    }
+                }
+                BgEvent::DmDeleted(_, Err(e)) => self.toast(e, ToastKind::Error),
+                BgEvent::LobbiesLoaded(res) => {
+                    self.lobbies_busy = false;
+                    if let Ok(list) = res {
+                        self.lobbies = list;
+                    }
+                }
+                BgEvent::LobbyUpdated(res) => match res {
+                    Ok(lobby) => {
+                        if let Some(slot) = self.lobbies.iter_mut().find(|l| l.id == lobby.id) {
+                            *slot = lobby;
+                        } else {
+                            self.lobbies.insert(0, lobby);
+                        }
+                    }
+                    Err(e) => self.toast(e, ToastKind::Error),
+                },
+                BgEvent::LobbyRemoved(lid, Ok(())) => {
+                    self.lobbies.retain(|l| l.id != lid);
+                }
+                BgEvent::LobbyRemoved(_, Err(e)) => self.toast(e, ToastKind::Error),
+                BgEvent::ThemesLoaded(res) => {
+                    self.themes_busy = false;
+                    match res {
+                        Ok(list) => {
+                            for t in &list {
+                                self.request_showcase_image(t.avatar_url.as_deref());
+                            }
+                            self.themes_list = list;
+                            self.themes_error = None;
+                        }
+                        Err(e) => self.themes_error = Some(e),
+                    }
+                }
+                BgEvent::ThemeQuotaLoaded(Ok(q)) => {
+                    self.themes_quota = Some(q);
+                }
+                BgEvent::ThemeQuotaLoaded(Err(_)) => {}
+                BgEvent::ThemeDetailLoaded(res) => match res {
+                    Ok(t) => {
+                        self.request_showcase_image(t.avatar_url.as_deref());
+                        self.theme_detail = Some(t);
+                    }
+                    Err(e) => self.toast(e, ToastKind::Error),
+                },
+                BgEvent::ThemePublished(res) => {
+                    self.theme_publish.busy = false;
+                    match res {
+                        Ok(t) => {
+                            self.request_showcase_image(t.avatar_url.as_deref());
+                            self.theme_publish = ThemePublishDraft::default();
+                            self.theme_detail = Some(t);
+                            self.toast("Тема опубликована в сообществе!", ToastKind::Success);
+                            self.refresh_themes();
+                        }
+                        Err(e) => self.theme_publish.error = Some(e),
+                    }
+                }
+                BgEvent::ThemeDeleted(tid, Ok(())) => {
+                    if self.theme_detail.as_ref().is_some_and(|d| d.id == tid) {
+                        self.theme_detail = None;
+                    }
+                    self.themes_list.retain(|t| t.id != tid);
+                    self.toast("Тема удалена", ToastKind::Success);
+                    self.refresh_themes();
+                }
+                BgEvent::ThemeDeleted(_, Err(e)) => self.toast(e, ToastKind::Error),
+                BgEvent::ThemeInstalled(res) => match res {
+                    Ok(resp) => {
+                        if let Ok(mut ct) = serde_json::from_value::<
+                            crate::models::config::CustomTheme,
+                        >(resp.theme)
+                        {
+                            ct.enabled = true;
+                            self.cfg.custom_theme = ct;
+                            self.save_cfg();
+                            let pal = Palette::from_config(&self.cfg, ctx.input(|i| i.time));
+                            self.rebuild_theme_textures(ctx, &pal);
+                            self.toast(
+                                format!("Тема «{}» установлена!", resp.name),
+                                ToastKind::Success,
+                            );
+                        } else {
+                            self.toast("Некорректный формат темы", ToastKind::Error);
+                        }
+                    }
+                    Err(e) => self.toast(e, ToastKind::Error),
+                },
+                BgEvent::ThemeRated(tid, Ok(r)) => {
+                    for t in &mut self.themes_list {
+                        if t.id == tid {
+                            t.avg_rating = r.avg_rating;
+                            t.ratings_count = r.ratings_count;
+                            t.my_rating = r.my_rating;
+                        }
+                    }
+                    if let Some(ref mut d) = self.theme_detail {
+                        if d.id == tid {
+                            d.avg_rating = r.avg_rating;
+                            d.ratings_count = r.ratings_count;
+                            d.my_rating = r.my_rating;
+                        }
+                    }
+                }
+                BgEvent::ThemeRated(_, Err(e)) => self.toast(e, ToastKind::Error),
+                BgEvent::ThemeCommentsUpdated(tid, res) => {
+                    self.theme_comment_busy = false;
+                    match res {
+                        Ok(comments) => {
+                            self.theme_comment_input.clear();
+                            self.theme_comment_error = None;
+                            let vis = comments.iter().filter(|c| c.status == "visible").count()
+                                as u64;
+                            if let Some(ref mut d) = self.theme_detail {
+                                if d.id == tid {
+                                    d.comments = comments;
+                                    d.comments_count = vis;
+                                }
+                            }
+                            for t in &mut self.themes_list {
+                                if t.id == tid {
+                                    t.comments_count = vis;
+                                }
+                            }
+                        }
+                        Err(e) => self.theme_comment_error = Some(e),
                     }
                 }
                 BgEvent::PlaytimeSynced(Ok(data)) => {
@@ -4265,11 +6730,103 @@ impl MilwhyApp {
                         }
                     }
                 }
+                BgEvent::MonitorAiDone(res) => {
+                    let mut saved_thread: Option<AiChatThread> = None;
+                    if let Some(ref mut report) = self.monitor_report {
+                        report.ai_loading = false;
+                        match res {
+                            Ok(resp) => {
+                                report.ai_text = resp.analysis.clone();
+                                report.ai_actions = resp.actions.clone();
+                                report.ai_error = None;
+                                if let Some(ref mut u) = self.milwhy_user {
+                                    u.monitor_trial_used = resp.trial_used;
+                                    u.has_plus = resp.has_plus;
+                                }
+                                saved_thread = Some(AiChatThread {
+                                    id: format!("mon_{}", unix_now_secs()),
+                                    title: format!("Мониторинг: {}", report.build_id),
+                                    kind: "monitor".to_string(),
+                                    build_id: report.build_id.clone(),
+                                    mc_version: report.mc_version.clone(),
+                                    created_at: unix_now_secs(),
+                                    messages: vec![AiChatMessage {
+                                        role: "assistant".to_string(),
+                                        text: resp.analysis,
+                                    }],
+                                    actions: resp.actions,
+                                });
+                            }
+                            Err(err) => {
+                                report.ai_error = Some(err);
+                            }
+                        }
+                    }
+                    if let Some(th) = saved_thread {
+                        let id = th.id.clone();
+                        self.ai_chats.insert(0, th);
+                        self.ai_active_chat_id = Some(id);
+                        perf_monitor::save_ai_chats(&self.ai_chats);
+                    }
+                }
+                BgEvent::AiChatReplied(chat_id, res) => {
+                    self.ai_chat_busy = false;
+                    match res {
+                        Ok(reply) => {
+                            if let Some(ref mut u) = self.milwhy_user {
+                                if let Some(used) = reply.plus_ai_used {
+                                    u.plus_ai_used = used;
+                                }
+                                if let Some(lim) = reply.plus_ai_limit {
+                                    u.plus_ai_limit = lim;
+                                }
+                                if let Some(unlim) = reply.plus_ai_unlimited {
+                                    u.plus_ai_unlimited = unlim;
+                                }
+                                if let Some(reset_at) = reply.plus_ai_reset_at {
+                                    u.plus_ai_reset_at = reset_at;
+                                }
+                            }
+                            if let Some(th) = self.ai_chats.iter_mut().find(|c| c.id == chat_id) {
+                                th.messages.push(AiChatMessage {
+                                    role: "assistant".to_string(),
+                                    text: reply.answer,
+                                });
+                            }
+                            perf_monitor::save_ai_chats(&self.ai_chats);
+                        }
+                        Err(err) => {
+                            self.toast(err, ToastKind::Error);
+                        }
+                    }
+                }
                 BgEvent::Log(line) => {
+                    if self.monitor_session_active {
+                        if let Some(fps) = perf_monitor::parse_fps_from_log(&line) {
+                            self.monitor_last_fps = Some(fps);
+                        }
+                        let lower = line.to_lowercase();
+                        if lower.contains("can't keep up") || lower.contains("outofmemory") {
+                            self.monitor_lag_warnings += 1;
+                        }
+                        if self.monitor_logs.len() < 4000 {
+                            self.monitor_logs.push(line.clone());
+                        }
+                    }
                     if let Some((h, p)) = parse_server_connect(&line) {
                         if self.active_server.as_ref() != Some(&(h.clone(), p)) {
                             self.active_server = Some((h, p));
                             self.push_milwhy_presence();
+                        }
+                    }
+                    if let Some(e4mc_addr) = parse_e4mc_address(&line) {
+                        if let Some(waiting_code) = self
+                            .coop_my_rooms
+                            .iter()
+                            .find(|r| r.address.is_empty() || r.address != e4mc_addr)
+                            .map(|r| r.code.clone())
+                        {
+                            self.start_update_coop_address(waiting_code, e4mc_addr);
                         }
                     } else if is_server_disconnect(&line) && self.active_server.is_some() {
                         self.active_server = None;
@@ -4867,6 +7424,33 @@ impl eframe::App for MilwhyApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_events(ctx);
 
+        if self.monitor_session_active {
+            let due = self
+                .monitor_last_sample
+                .map(|t| t.elapsed() >= Duration::from_secs(1))
+                .unwrap_or(true);
+            if due {
+                if let Some(pid) = self.running_child.as_ref().map(|c| c.id()) {
+                    let (cpu_pct, ram_mb, next_prev) =
+                        perf_monitor::sample_process(pid, self.monitor_prev_ticks);
+                    self.monitor_prev_ticks = next_prev;
+                    let elapsed_secs = self
+                        .monitor_session_started_at
+                        .map(|t| t.elapsed().as_secs_f32())
+                        .unwrap_or(0.0);
+                    if self.monitor_samples.len() < 3600 {
+                        self.monitor_samples.push(MonitorSample {
+                            elapsed_secs,
+                            cpu_pct,
+                            ram_mb,
+                            fps: self.monitor_last_fps,
+                        });
+                    }
+                    self.monitor_last_sample = Some(Instant::now());
+                }
+            }
+        }
+
         if self.last_discord_poll.elapsed() > Duration::from_secs(2) {
             self.sync_discord_rpc();
             self.last_discord_poll = Instant::now();
@@ -4994,10 +7578,12 @@ impl eframe::App for MilwhyApp {
                     Page::Builds => ui::versions::show_builds_page(self, ui, &p, &s),
                     Page::Versions => ui::versions::show(self, ui, &p, &s),
                     Page::Friends => ui::friends::show(self, ui, &p, &s),
+                    Page::Feed => ui::feed::show(self, ui, &p, &s),
                     Page::Accounts => ui::accounts::show(self, ui, &p, &s),
                     Page::Mods => ui::mods::show(self, ui, &p, &s),
                     Page::Console => ui::console::show(self, ui, &p, &s),
                     Page::Settings => ui::settings::show(self, ui, &p, &s),
+                    Page::AiChat => ui::ai_chat::show(self, ui, &p, &s),
                     Page::Dev => ui::dev::show(self, ui, &p, &s),
                 }
             });
@@ -5012,7 +7598,9 @@ impl eframe::App for MilwhyApp {
             || self.share_modal_open
             || self.history_modal_open
             || self.migration_modal_open
-            || self.recovery_offer;
+            || self.recovery_offer
+            || self.migrate_report.is_some()
+            || self.monitor_report.is_some();
         let dev_override = if self.is_dev_owner() {
             self.cfg.mascot.dev_season
         } else {
@@ -5058,6 +7646,12 @@ impl eframe::App for MilwhyApp {
         }
         if self.recovery_offer {
             ui::extras::show_recovery_modal(self, ctx, &p);
+        }
+        if self.migrate_report.is_some() {
+            ui::extras::show_migrate_report_modal(self, ctx, &p);
+        }
+        if self.monitor_report.is_some() {
+            ui::extras::show_monitor_report_modal(self, ctx, &p);
         }
 
         if let Some(toast) = self.toast.clone() {
@@ -5186,6 +7780,25 @@ fn parse_server_connect(line: &str) -> Option<(String, u16)> {
         .collect();
     let port = port_str.parse::<u16>().unwrap_or(25565);
     Some((host, port))
+}
+
+fn parse_e4mc_address(line: &str) -> Option<String> {
+    let lower = line.to_lowercase();
+    for suffix in [".e4mc.link", ".e4mc.world"] {
+        if let Some(pos) = lower.find(suffix) {
+            let end = pos + suffix.len();
+            let before = &line[..pos];
+            let start = before
+                .rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '.'))
+                .map(|i| i + 1)
+                .unwrap_or(0);
+            let candidate = line[start..end].trim().trim_matches('.').to_lowercase();
+            if candidate.len() > suffix.len() + 1 {
+                return Some(candidate);
+            }
+        }
+    }
+    None
 }
 
 fn is_server_disconnect(line: &str) -> bool {

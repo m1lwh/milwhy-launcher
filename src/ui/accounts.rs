@@ -372,11 +372,16 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                 if let Some(m_user) = app.milwhy_user.clone() {
                     ui.horizontal_wrapped(|ui| {
                         ui.vertical(|ui| {
-                            ui.label(
-                                egui::RichText::new(&m_user.username)
-                                    .font(bold_font(14.0))
-                                    .color(p.text),
-                            );
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    egui::RichText::new(&m_user.username)
+                                        .font(bold_font(14.0))
+                                        .color(p.text),
+                                );
+                                if m_user.is_owner || m_user.has_plus {
+                                    crate::ui::draw_plus_badge(ui);
+                                }
+                            });
                             ui.label(
                                 egui::RichText::new(&m_user.uuid)
                                     .size(10.0)
@@ -606,6 +611,14 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
                                                 .font(bold_font(14.5))
                                                 .color(p.text),
                                         );
+                                        if acc.account_type == AccountType::Milwhy
+                                            && app.milwhy_user.as_ref().is_some_and(|u| {
+                                                u.username.eq_ignore_ascii_case(&acc.username)
+                                                    && (u.is_owner || u.has_plus)
+                                            })
+                                        {
+                                            crate::ui::draw_plus_badge(ui);
+                                        }
                                         if acc.account_type == AccountType::Offline
                                             && acc.use_ely_skin
                                         {
@@ -785,7 +798,54 @@ pub fn show(app: &mut MilwhyApp, ui: &mut egui::Ui, p: &Palette, s: &Strings) {
             }
 
             ui.add_space(18.0);
-            crate::ui::skin_preview::show_panel(app, ui, p);
+            draw_card_frame(p).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    let (ir, _) =
+                        ui.allocate_exact_size(Vec2::splat(26.0), egui::Sense::hover());
+                    ui.painter().rect_filled(
+                        ir,
+                        CornerRadius::same(7),
+                        p.accent.gamma_multiply(0.18),
+                    );
+                    icons::draw(ui.painter(), ir.shrink(5.0), Icon::Milwhy, p.accent, 1.7);
+                    ui.label(
+                        egui::RichText::new("Скин и плащ")
+                            .font(bold_font(14.5))
+                            .color(p.text),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let toggle_lbl = if app.skin_panel_open {
+                            "Свернуть"
+                        } else {
+                            "Открыть"
+                        };
+                        if action_button(
+                            ui,
+                            if app.skin_panel_open {
+                                Some(Icon::Close)
+                            } else {
+                                Some(Icon::Plus)
+                            },
+                            toggle_lbl,
+                            Vec2::new(112.0, 28.0),
+                            p.surface,
+                            p.card_hover,
+                            p.text,
+                            Some(p.border_bright),
+                            true,
+                        )
+                        .clicked()
+                        {
+                            app.skin_panel_open = !app.skin_panel_open;
+                        }
+                    });
+                });
+                if app.skin_panel_open {
+                    ui.add_space(12.0);
+                    crate::ui::skin_preview::show_panel(app, ui, p);
+                }
+            });
         });
 
     if cfg_changed {

@@ -23,10 +23,12 @@ pub fn show(app: &mut MilwhyApp, ctx: &egui::Context, p: &Palette, s: &Strings) 
                     Page::Builds => s.nav_builds,
                     Page::Versions => s.nav_versions,
                     Page::Friends => s.nav_friends,
+                    Page::Feed => "Лента",
                     Page::Accounts => s.nav_accounts,
                     Page::Mods => app.cfg.selected_version.as_deref().unwrap_or(s.nav_builds),
                     Page::Console => s.nav_console,
                     Page::Settings => s.nav_settings,
+                    Page::AiChat => "Чат с ИИ",
                     Page::Dev => s.nav_dev,
                 };
                 ui.label(
@@ -72,6 +74,11 @@ pub fn show(app: &mut MilwhyApp, ctx: &egui::Context, p: &Palette, s: &Strings) 
                                             .font(bold_font(11.5))
                                             .color(p.text),
                                     );
+                                    if acc.account_type == AccountType::Milwhy
+                                        && app.has_ai_chat_access()
+                                    {
+                                        crate::ui::draw_plus_badge(ui);
+                                    }
                                     let (br, _) = ui.allocate_exact_size(
                                         Vec2::splat(16.0),
                                         egui::Sense::hover(),

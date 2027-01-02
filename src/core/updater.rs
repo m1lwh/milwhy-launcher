@@ -229,10 +229,10 @@ mod tests {
 
     #[test]
     fn executable_names_are_versioned() {
-        let version = Version::parse("0.1.4").unwrap();
+        let version = Version::parse("0.1.5").unwrap();
         assert_eq!(
             format!("milwhy-launcher-{version}"),
-            "milwhy-launcher-0.1.4"
+            "milwhy-launcher-0.1.5"
         );
     }
 }
