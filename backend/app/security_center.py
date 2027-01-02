@@ -13,11 +13,44 @@ import time
 from typing import Any, Callable
 from urllib.parse import quote
 
+from cryptography.fernet import Fernet, InvalidToken
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
+from .config import settings
 from .db import db
 from .security import rate_limiter, verify_password
+
+_TOTP_ENC_PREFIX = "enc1:"
+
+
+def _totp_fernet() -> Fernet:
+    raw = settings.totp_enc_key or settings.jwt_secret
+    digest = hashlib.sha256(f"milwhy-totp-v1:{raw}".encode("utf-8")).digest()
+    return Fernet(base64.urlsafe_b64encode(digest))
+
+
+def encrypt_totp_secret(secret: str) -> str:
+    clean = (secret or "").strip()
+    if not clean:
+        return ""
+    if clean.startswith(_TOTP_ENC_PREFIX):
+        return clean
+    token = _totp_fernet().encrypt(clean.encode("utf-8")).decode("ascii")
+    return _TOTP_ENC_PREFIX + token
+
+
+def decrypt_totp_secret(stored: str | None) -> str:
+    val = (stored or "").strip()
+    if not val:
+        return ""
+    if not val.startswith(_TOTP_ENC_PREFIX):
+        return val
+    token = val[len(_TOTP_ENC_PREFIX) :]
+    try:
+        return _totp_fernet().decrypt(token.encode("ascii")).decode("utf-8")
+    except (InvalidToken, ValueError):
+        return ""
 
 
 def mask_ip(raw_ip: str | None) -> str:
@@ -117,21 +150,31 @@ def totp_code(secret: str, ts: int | None = None, step: int = 30, digits: int = 
     return str(code_int).zfill(digits)
 
 
-def verify_totp(secret: str, code: str, window: int = 1) -> bool:
+def verify_totp_step(
+    secret: str, code: str, window: int = 1, last_step: int = 0
+) -> int | None:
+    """Возвращает использованный 30s шаг TOTP, если код верен и не был использован ранее."""
     if not secret:
-        return False
+        return None
     clean = (code or "").strip().replace(" ", "").replace("-", "")
     if not clean.isdigit() or len(clean) != 6:
-        return False
-    now = int(time.time())
+        return None
+    cur_step = int(time.time()) // 30
     for delta in range(-window, window + 1):
+        step = cur_step + delta
+        if step <= last_step:
+            continue
         try:
-            cand = totp_code(secret, now + delta * 30)
+            cand = totp_code(secret, step * 30)
             if hmac.compare_digest(cand, clean):
-                return True
+                return step
         except Exception:
-            return False
-    return False
+            return None
+    return None
+
+
+def verify_totp(secret: str, code: str, window: int = 1) -> bool:
+    return verify_totp_step(secret, code, window=window, last_step=0) is not None
 
 
 def otpauth_uri(secret: str, username: str, issuer: str = "Milwhy Launcher") -> str:
@@ -167,13 +210,36 @@ def load_recovery_hashes(user: dict[str, Any]) -> list[str]:
     return []
 
 
+def _consume_totp_for_user(user: dict[str, Any], code: str) -> bool:
+    secret = decrypt_totp_secret(user.get("totp_secret"))
+    if not secret:
+        return False
+    last_step = int(user.get("totp_last_step") or 0)
+    matched_step = verify_totp_step(secret, code, window=1, last_step=last_step)
+    if matched_step is None:
+        return False
+    updated = db.execute(
+        "UPDATE users SET totp_last_step = %s WHERE id = %s AND COALESCE(totp_last_step, 0) < %s",
+        (matched_step, int(user["id"]), matched_step),
+    )
+    if updated == 0:
+        return False
+    # Opportunistically re-encrypt legacy plaintext secret at rest.
+    raw_stored = (user.get("totp_secret") or "").strip()
+    if raw_stored and not raw_stored.startswith(_TOTP_ENC_PREFIX):
+        db.execute(
+            "UPDATE users SET totp_secret = %s WHERE id = %s",
+            (encrypt_totp_secret(secret), int(user["id"])),
+        )
+    return True
+
+
 def verify_and_consume_second_factor(user: dict[str, Any], raw_code: str | None) -> tuple[bool, str]:
-    """Проверяет 6-значный TOTP или одноразовый код восстановления."""
+    """Проверяет 6-значный TOTP (с защитой от повтора) или одноразовый код восстановления."""
     code = (raw_code or "").strip()
     if not code:
         return False, "missing"
-    secret = (user.get("totp_secret") or "").strip()
-    if verify_totp(secret, code):
+    if _consume_totp_for_user(user, code):
         return True, "totp"
     hashes = load_recovery_hashes(user)
     if hashes:
@@ -201,6 +267,8 @@ class TotpDisableBody(BaseModel):
 def build_security_router(
     current_user_dep: Callable[..., dict[str, Any]],
     clear_cookie_fn: Callable[[Response], None],
+    client_ip_fn: Callable[[Request], str],
+    issue_session_fn: Callable[..., dict[str, Any]],
 ) -> APIRouter:
     router = APIRouter(tags=["security"])
 
@@ -315,7 +383,7 @@ def build_security_router(
         secret = generate_totp_secret()
         db.execute(
             "UPDATE users SET totp_pending_secret = %s WHERE id = %s",
-            (secret, uid),
+            (encrypt_totp_secret(secret), uid),
         )
         return {
             "secret": secret,
@@ -325,31 +393,62 @@ def build_security_router(
     @router.post("/security/2fa/enable")
     def enable_2fa(
         body: TotpCodeBody,
+        request: Request,
+        response: Response,
         user: dict[str, Any] = Depends(current_user_dep),
     ) -> dict[str, Any]:
         uid = int(user["id"])
-        pending = (user.get("totp_pending_secret") or "").strip()
+        ip = client_ip_fn(request)
+        if not rate_limiter.allow(f"2faen:u:{uid}", 8, 300) or not rate_limiter.allow(
+            f"2faen:ip:{ip}", 15, 300
+        ):
+            raise HTTPException(status_code=429, detail="Слишком много попыток, подождите 5 минут")
+        pending = decrypt_totp_secret(user.get("totp_pending_secret"))
         if not pending:
             raise HTTPException(status_code=400, detail="Сначала начните настройку 2FA")
-        if not verify_totp(pending, body.code):
+        matched_step = verify_totp_step(pending, body.code, window=1, last_step=0)
+        if matched_step is None:
             raise HTTPException(status_code=400, detail="Неверный 6-значный код из приложения")
+        now = int(time.time())
         plain_codes, hashed_codes = generate_recovery_codes(8)
         db.execute(
             """
             UPDATE users
-            SET totp_secret = %s, totp_pending_secret = '', totp_enabled = 1, recovery_codes_json = %s
+            SET totp_secret = %s,
+                totp_pending_secret = '',
+                totp_enabled = 1,
+                totp_last_step = %s,
+                recovery_codes_json = %s,
+                token_version = COALESCE(token_version, 0) + 1
             WHERE id = %s
             """,
-            (pending, json.dumps(hashed_codes), uid),
+            (encrypt_totp_secret(pending), matched_step, json.dumps(hashed_codes), uid),
         )
-        return {"ok": True, "enabled": True, "recovery_codes": plain_codes}
+        db.execute(
+            "UPDATE refresh_tokens SET revoked_at = %s WHERE user_id = %s AND revoked_at IS NULL",
+            (now, uid),
+        )
+        refreshed = db.query_one("SELECT * FROM users WHERE id = %s", (uid,)) or user
+        session = issue_session_fn(request, response, refreshed)
+        return {
+            "ok": True,
+            "enabled": True,
+            "recovery_codes": plain_codes,
+            "access_token": session["access_token"],
+        }
 
     @router.post("/security/2fa/disable")
     def disable_2fa(
         body: TotpDisableBody,
+        request: Request,
         user: dict[str, Any] = Depends(current_user_dep),
     ) -> dict[str, Any]:
         uid = int(user["id"])
+        ip = client_ip_fn(request)
+        if not rate_limiter.allow(f"2fadis:u:{uid}", 5, 300) or not rate_limiter.allow(
+            f"2fadis:ip:{ip}", 10, 300
+        ):
+            raise HTTPException(status_code=429, detail="Слишком много попыток, подождите 5 минут")
         if not bool(int(user.get("totp_enabled") or 0)):
             raise HTTPException(status_code=400, detail="2FA не включена")
         if not verify_password(body.password, user["password_hash"]):
@@ -360,7 +459,7 @@ def build_security_router(
         db.execute(
             """
             UPDATE users
-            SET totp_secret = '', totp_pending_secret = '', totp_enabled = 0, recovery_codes_json = '[]'
+            SET totp_secret = '', totp_pending_secret = '', totp_enabled = 0, totp_last_step = 0, recovery_codes_json = '[]'
             WHERE id = %s
             """,
             (uid,),
@@ -370,14 +469,20 @@ def build_security_router(
     @router.post("/security/2fa/recovery/regenerate")
     def regen_recovery_codes(
         body: TotpDisableBody,
+        request: Request,
         user: dict[str, Any] = Depends(current_user_dep),
     ) -> dict[str, Any]:
         uid = int(user["id"])
+        ip = client_ip_fn(request)
+        if not rate_limiter.allow(f"2faregen:u:{uid}", 5, 300) or not rate_limiter.allow(
+            f"2faregen:ip:{ip}", 10, 300
+        ):
+            raise HTTPException(status_code=429, detail="Слишком много попыток, подождите 5 минут")
         if not bool(int(user.get("totp_enabled") or 0)):
             raise HTTPException(status_code=400, detail="Сначала включите 2FA")
         if not verify_password(body.password, user["password_hash"]):
             raise HTTPException(status_code=401, detail="Неверный текущий пароль")
-        if not verify_totp((user.get("totp_secret") or "").strip(), body.code):
+        if not _consume_totp_for_user(user, body.code):
             raise HTTPException(status_code=401, detail="Неверный 6-значный код 2FA")
         plain_codes, hashed_codes = generate_recovery_codes(8)
         db.execute(

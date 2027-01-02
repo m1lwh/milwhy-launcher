@@ -39,6 +39,7 @@ _EXTRA_USER_COLUMNS = [
     ("totp_secret", "TEXT NOT NULL DEFAULT ''"),
     ("totp_pending_secret", "TEXT NOT NULL DEFAULT ''"),
     ("totp_enabled", "INTEGER NOT NULL DEFAULT 0"),
+    ("totp_last_step", "BIGINT NOT NULL DEFAULT 0"),
     ("recovery_codes_json", "TEXT NOT NULL DEFAULT '[]'"),
 ]
 
@@ -558,6 +559,39 @@ class Database:
             "DELETE FROM refresh_tokens WHERE expires_at < %s OR (revoked_at IS NOT NULL AND revoked_at < %s)",
             (now, now - 86400),
         )
+
+    def cleanup_old_records(self) -> None:
+        now = int(time.time())
+        cutoff_30d = now - 30 * 86400
+        self.cleanup_expired_tokens()
+        try:
+            self.execute("DELETE FROM discord_link_codes WHERE expires_at < %s", (now,))
+        except Exception:
+            pass
+        try:
+            self.execute("DELETE FROM login_events WHERE created_at < %s", (cutoff_30d,))
+            row = self.query_one(
+                "SELECT id FROM login_events ORDER BY id DESC LIMIT 1 OFFSET 20000"
+            )
+            if row and row.get("id") is not None:
+                self.execute("DELETE FROM login_events WHERE id <= %s", (int(row["id"]),))
+        except Exception:
+            pass
+        try:
+            self.execute(
+                "DELETE FROM web_builds WHERE owner_id IS NULL AND created_at < %s",
+                (cutoff_30d,),
+            )
+            wrow = self.query_one(
+                "SELECT id FROM web_builds WHERE owner_id IS NULL ORDER BY id DESC LIMIT 1 OFFSET 500"
+            )
+            if wrow and wrow.get("id") is not None:
+                self.execute(
+                    "DELETE FROM web_builds WHERE owner_id IS NULL AND id <= %s",
+                    (int(wrow["id"]),),
+                )
+        except Exception:
+            pass
 
 
 db = Database(settings.database_url)

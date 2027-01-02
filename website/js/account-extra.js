@@ -320,6 +320,12 @@
       alert(d.detail || "Неверный код");
       return;
     }
+    if (d.access_token) {
+      token = d.access_token;
+      try {
+        window.dispatchEvent(new CustomEvent("milwhy:token-rotated", { detail: { token: d.access_token } }));
+      } catch (err) {}
+    }
     $("sec-2fa-setup-box").style.display = "none";
     $("sec-recovery-codes").textContent = (d.recovery_codes || []).join("\n");
     $("sec-recovery-box").style.display = "block";

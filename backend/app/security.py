@@ -57,7 +57,11 @@ def make_user_uuid(username_lower: str) -> str:
 
 
 def create_access_token(
-    user_id: int, user_uuid: str, username: str, token_version: int = 0
+    user_id: int,
+    user_uuid: str,
+    username: str,
+    token_version: int = 0,
+    session_family: str | None = None,
 ) -> str:
     now = int(time.time())
     payload: dict[str, Any] = {
@@ -69,6 +73,8 @@ def create_access_token(
         "exp": now + settings.access_token_ttl_sec,
         "typ": "access",
     }
+    if session_family:
+        payload["sid"] = str(session_family)
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algo)
 
 

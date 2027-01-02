@@ -2,6 +2,7 @@
 """Инструменты сайта: разбор краш-логов (Gemini), статус сервисов, публичная статистика и онлайн-конструктор сборок."""
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import re
@@ -23,6 +24,10 @@ logger = logging.getLogger("milwhy.site_tools")
 
 MAX_CRASH_BYTES = 180_000
 MAX_CRASH_TEXT_FOR_AI = 12_000
+MAX_WEB_BUILD_ITEMS = 120
+MAX_WEB_BUILD_PAYLOAD_BYTES = 64_000
+MAX_ANON_WEB_BUILDS = 500
+ANON_WEB_BUILD_TTL_SEC = 30 * 86400
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MODRINTH_ID_RE = re.compile(r"^[A-Za-z0-9_-]{2,64}$")
 
@@ -33,10 +38,17 @@ def _gen_build_code() -> str:
     return "".join(secrets.choice(CODE_ALPHABET) for _ in range(8))
 
 
-def _client_ip(request: Request) -> str:
-    fwd = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+def _fallback_client_ip(request: Request) -> str:
+    fwd = request.headers.get("x-forwarded-for") or ""
     if fwd:
-        return fwd
+        parts = [p.strip() for p in fwd.split(",") if p.strip()]
+        if parts:
+            candidate = parts[-1]
+            try:
+                ipaddress.ip_address(candidate)
+                return candidate[:64]
+            except ValueError:
+                pass
     return request.client.host if request.client else "unknown"
 
 
@@ -262,16 +274,20 @@ def build_site_tools_router(
     optional_user_dep: Callable[..., dict[str, Any] | None],
     require_admin_dep: Callable[..., dict[str, Any]],
     presence_hub_ref: Any,
+    client_ip_fn: Callable[[Request], str] | None = None,
 ) -> APIRouter:
     router = APIRouter(tags=["site_tools"])
+    get_ip = client_ip_fn or _fallback_client_ip
 
     @router.post("/crash/analyze")
     async def analyze_crash(
         request: Request,
         file: UploadFile | None = File(default=None),
     ) -> dict[str, Any]:
-        ip = _client_ip(request)
-        if not rate_limiter.allow(f"crash:ip:{ip}", 10, 300):
+        ip = get_ip(request)
+        if not rate_limiter.allow(f"crash:ip:{ip}", 10, 300) or not rate_limiter.allow(
+            "crash:global:1h", 200, 3600
+        ):
             raise HTTPException(
                 status_code=429,
                 detail="Слишком много разборов за 5 минут. Подождите немного.",
@@ -506,9 +522,18 @@ def build_site_tools_router(
         request: Request,
         user: dict[str, Any] | None = Depends(optional_user_dep),
     ) -> dict[str, Any]:
-        ip = _client_ip(request)
-        if not rate_limiter.allow(f"builder:ip:{ip}", 12, 300):
-            raise HTTPException(status_code=429, detail="Слишком много сборок за 5 минут. Подождите немного.")
+        ip = get_ip(request)
+        if user is not None:
+            if not rate_limiter.allow(f"builder:u:{int(user['id'])}", 12, 300):
+                raise HTTPException(status_code=429, detail="Слишком много сборок за 5 минут. Подождите немного.")
+        else:
+            if not rate_limiter.allow(f"builder:ip:{ip}", 5, 300) or not rate_limiter.allow(
+                "builder:anon:global", 30, 300
+            ):
+                raise HTTPException(
+                    status_code=429,
+                    detail="Слишком много анонимных сборок. Войдите в аккаунт Milwhy или подождите 5 минут.",
+                )
         loader = body.loader.strip().lower()
         if loader not in ("vanilla", "fabric", "quilt", "forge", "neoforge"):
             raise HTTPException(status_code=400, detail="Неподдерживаемый загрузчик")
@@ -538,6 +563,11 @@ def build_site_tools_router(
         mods = _clean_items(body.mods)
         shaders = _clean_items(body.shaders)
         packs = _clean_items(body.resourcepacks)
+        if len(mods) + len(shaders) + len(packs) > MAX_WEB_BUILD_ITEMS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Слишком много элементов в сборке (максимум {MAX_WEB_BUILD_ITEMS}).",
+            )
 
         projects: list[dict[str, str]] = []
         for kind, arr in (("mod", mods), ("shader", shaders), ("resourcepack", packs)):
@@ -567,10 +597,28 @@ def build_site_tools_router(
             "projects": projects,
             "created_via": "web_builder",
         }
+        payload_json = json.dumps(payload, ensure_ascii=False)
+        if len(payload_json.encode("utf-8")) > MAX_WEB_BUILD_PAYLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="Описание сборки слишком большое.")
         code = _gen_build_code()
         now = int(time.time())
         owner_id = int(user["id"]) if user else None
         owner_name = str(user["username"]) if user else "Онлайн-конструктор"
+        if owner_id is None:
+            # Keep anonymous web builds bounded (TTL 30 days + global cap) to protect the DB.
+            db.execute(
+                "DELETE FROM web_builds WHERE owner_id IS NULL AND created_at < %s",
+                (now - ANON_WEB_BUILD_TTL_SEC,),
+            )
+            old_cap = db.query_one(
+                "SELECT id FROM web_builds WHERE owner_id IS NULL ORDER BY id DESC LIMIT 1 OFFSET %s",
+                (MAX_ANON_WEB_BUILDS - 1,),
+            )
+            if old_cap and old_cap.get("id") is not None:
+                db.execute(
+                    "DELETE FROM web_builds WHERE owner_id IS NULL AND id <= %s",
+                    (int(old_cap["id"]),),
+                )
         db.execute(
             """
             INSERT INTO web_builds (code, owner_id, owner_name, name, mc_version, loader, loader_version, payload_json, uses, created_at)
@@ -584,7 +632,7 @@ def build_site_tools_router(
                 body.mc_version.strip(),
                 loader,
                 body.loader_version.strip(),
-                json.dumps(payload, ensure_ascii=False),
+                payload_json,
                 now,
             ),
         )

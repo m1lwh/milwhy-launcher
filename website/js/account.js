@@ -106,6 +106,10 @@
     try { window.dispatchEvent(new CustomEvent("milwhy:session", { detail: { token: null, user: null } })); } catch (e) {}
   }
 
+  window.addEventListener("milwhy:token-rotated", function (ev) {
+    if (ev.detail && ev.detail.token) accessToken = ev.detail.token;
+  });
+
   function isAuthPath(path) {
     return path === "/auth/refresh" || path === "/auth/login" || path === "/auth/register";
   }

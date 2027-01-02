@@ -24,6 +24,7 @@ class Settings:
             logger.warning("JWT_SECRET is not set: using ephemeral secret (sessions reset on restart)")
         self.jwt_secret: str = raw_secret
         self.jwt_algo: str = "HS256"
+        self.totp_enc_key: str = os.getenv("TOTP_ENC_KEY", "").strip()
         self.access_token_ttl_sec: int = int(os.getenv("ACCESS_TOKEN_TTL_SEC", "1200"))
         self.refresh_token_ttl_days: int = int(os.getenv("REFRESH_TOKEN_TTL_DAYS", "30"))
 

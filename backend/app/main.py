@@ -64,7 +64,7 @@ REFRESH_COOKIE = "milwhy_refresh"
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     db.init_schema()
-    db.cleanup_expired_tokens()
+    db.cleanup_old_records()
     yggdrasil.ensure_key()
     yield
 
@@ -428,7 +428,11 @@ def _issue_session(
         (user["id"], fam, token_hash, expires_at, ua, ip_m, now, now),
     )
     access = create_access_token(
-        int(user["id"]), user["uuid"], user["username"], int(user.get("token_version") or 0)
+        int(user["id"]),
+        user["uuid"],
+        user["username"],
+        int(user.get("token_version") or 0),
+        session_family=fam,
     )
     _set_refresh_cookie(response, raw_refresh)
     payload = {
@@ -455,6 +459,19 @@ def current_user(authorization: str | None = Header(default=None)) -> dict[str, 
         raise HTTPException(status_code=401, detail="Пользователь не найден")
     if int(payload.get("tv", 0)) != int(row.get("token_version") or 0):
         raise HTTPException(status_code=401, detail="Сессия устарела, войдите снова")
+    sid = payload.get("sid")
+    if isinstance(sid, str) and sid:
+        now = int(time.time())
+        active = db.query_one(
+            """
+            SELECT 1 AS ok FROM refresh_tokens
+            WHERE user_id = %s AND family_id = %s AND revoked_at IS NULL AND expires_at > %s
+            LIMIT 1
+            """,
+            (user_id, sid, now),
+        )
+        if not active:
+            raise HTTPException(status_code=401, detail="Сессия завершена, войдите снова")
     return row
 
 
@@ -625,11 +642,33 @@ async def _fetch_donations() -> list[dict[str, Any]] | None:
     return None
 
 
+_last_periodic_cleanup = 0.0
+
+
+def _maybe_periodic_cleanup() -> None:
+    global _last_periodic_cleanup
+    now_m = time.monotonic()
+    if now_m - _last_periodic_cleanup < 3600.0:
+        return
+    _last_periodic_cleanup = now_m
+    try:
+        db.cleanup_old_records()
+    except Exception:
+        pass
+
+
 @app.post("/ai/chat")
 async def site_ai_chat(body: SiteAiChatBody, request: Request) -> dict[str, str]:
     ip = _client_ip(request)
     if not rate_limiter.allow(f"siteai:ip:{ip}", 12, 300):
         raise HTTPException(status_code=429, detail="Слишком много запросов. Попробуй чуть позже.")
+    if not rate_limiter.allow("siteai:global:1h", 250, 3600) or not rate_limiter.allow(
+        "siteai:global:1d", 1500, 86400
+    ):
+        raise HTTPException(
+            status_code=429,
+            detail="Дневной лимит публичного чата исчерпан. Попробуй позже или открой Milwhy AI в лаунчере.",
+        )
     answer, source = await ask_site_ai(body.message)
     return {"answer": answer, "source": source}
 
@@ -1039,6 +1078,7 @@ def login(body: AuthBody, request: Request, response: Response) -> dict[str, Any
             )
 
     record_login_event(int(user["id"]), u_lower, ip, ua, True, "ok")
+    _maybe_periodic_cleanup()
     return _issue_session(request, response, user)
 
 
@@ -2525,6 +2565,20 @@ async def ws_presence(websocket: WebSocket, token: str = ""):
     if not user_row or int(payload.get("tv", 0)) != int(user_row.get("token_version") or 0):
         await websocket.close(code=4401)
         return
+    sid = payload.get("sid")
+    if isinstance(sid, str) and sid:
+        now = int(time.time())
+        active = db.query_one(
+            """
+            SELECT 1 AS ok FROM refresh_tokens
+            WHERE user_id = %s AND family_id = %s AND revoked_at IS NULL AND expires_at > %s
+            LIMIT 1
+            """,
+            (user_id, sid, now),
+        )
+        if not active:
+            await websocket.close(code=4401)
+            return
     await presence_hub.connect(user_id, websocket)
     try:
         while True:
@@ -2719,6 +2773,8 @@ app.include_router(
     build_security_router(
         current_user_dep=current_user,
         clear_cookie_fn=_clear_refresh_cookie,
+        client_ip_fn=_client_ip,
+        issue_session_fn=_issue_session,
     )
 )
 app.include_router(
@@ -2726,6 +2782,7 @@ app.include_router(
         optional_user_dep=optional_user,
         require_admin_dep=require_admin,
         presence_hub_ref=presence_hub,
+        client_ip_fn=_client_ip,
     )
 )
 
